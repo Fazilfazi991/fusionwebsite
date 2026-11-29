@@ -4,12 +4,12 @@ import { NextResponse, type NextRequest } from "next/server";
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const isLogin = pathname === "/investment/login";
+  if (isLogin) return NextResponse.next();
   const isPasswordReset = pathname === "/investment/reset-password";
   const isOnboarding = pathname === "/investment/onboarding" || pathname === "/investment/verification-pending";
   const url = process.env.INVESTOR_SUPABASE_URL;
   const key = process.env.INVESTOR_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) {
-    if (isLogin) return NextResponse.next();
     return NextResponse.redirect(new URL("/investment/login?error=configuration", request.url));
   }
 
@@ -26,7 +26,6 @@ export async function proxy(request: NextRequest) {
   });
 
   const { data: { user } } = await supabase.auth.getUser();
-  if (isLogin) return response;
   const isAdminArea = pathname.startsWith("/admin/investments");
   const isAdmin = user?.app_metadata?.investment_role === "admin";
   if (!user || (isAdminArea && !isAdmin)) {

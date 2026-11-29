@@ -33,7 +33,7 @@ export async function requestPasswordReset(formData: FormData) {
   let failed = false;
   try {
     const supabase = await createInvestorServerClient();
-    const origin = process.env.NEXT_PUBLIC_SITE_URL;
+    const origin = process.env.INVESTOR_SITE_URL;
     if (!origin) failed = true;
     else {
       const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${origin}/auth/callback?next=/investment/reset-password` });

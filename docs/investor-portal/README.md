@@ -18,7 +18,7 @@ Every portal view displays a demo notice. The payment receipt preview says “SI
 
 ## Required work before production
 
-Before user access is enabled, configure the Supabase URL, publishable key, server-only service role key and site URL; apply and validate the migration against a Supabase project; configure email templates and redirect allowlists; bootstrap an administrator account; validate private storage and outbound invitations; and review legal document templates, entity details and the confirmed website domain. Immutable production document versions and notification delivery still need implementation. Real payments and payouts remain disabled.
+Before user access is enabled, configure the investor portal's isolated Supabase URL, publishable key, server-only secret key and site URL; apply and validate the migration against the dedicated Supabase project; configure email templates and redirect allowlists; bootstrap an administrator account; validate private storage and outbound invitations; and review legal document templates, entity details and the confirmed website domain. Immutable production document versions and notification delivery still need implementation. Real payments and payouts remain disabled.
 
 ## Initial sandbox administrator
 
@@ -33,7 +33,7 @@ Before user access is enabled, configure the Supabase URL, publishable key, serv
    where email = 'admin@example.com';
    ```
 
-4. Add the four variables from `.env.example` to the local environment and the Vercel sandbox/preview environment. Keep `SUPABASE_SERVICE_ROLE_KEY` server-only. Set `NEXT_PUBLIC_SITE_URL` to the exact origin used for that environment, without a trailing slash.
+4. Add the four variables from `.env.example` to the local environment and the Vercel environment for the investor portal. Keep `INVESTOR_SUPABASE_SECRET_KEY` server-only. Set `INVESTOR_SITE_URL` to the exact origin used for that environment, without a trailing slash. These investor-specific variables keep the existing website's Supabase configuration unchanged.
 5. Sign in at `/investment/login` and confirm `/admin/investments` opens. An administrator role is read from trusted `app_metadata`; changing user-editable metadata does not grant administrator access.
 
 Do not reuse production investor data for this setup. Keep the sandbox invitation-only and keep real payment, investment and withdrawal operations disabled.

@@ -3,11 +3,11 @@ import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 
 export function getInvestorSupabaseUrl() {
-  return process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+  return process.env.INVESTOR_SUPABASE_URL || "";
 }
 
 export function getInvestorSupabaseKey() {
-  return process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+  return process.env.INVESTOR_SUPABASE_PUBLISHABLE_KEY || "";
 }
 
 export function hasInvestorSupabaseConfig() {
@@ -33,7 +33,7 @@ export async function createInvestorServerClient() {
 
 export function createInvestorAdminClient() {
   const url = getInvestorSupabaseUrl();
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
+  const key = process.env.INVESTOR_SUPABASE_SECRET_KEY;
   if (!url || !key) throw new Error("Server-side Supabase admin configuration is missing.");
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }

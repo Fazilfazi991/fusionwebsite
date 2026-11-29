@@ -13,8 +13,8 @@ export async function POST(request: Request) {
     const fullName = String(body.fullName || "").trim();
     const mobile = String(body.mobile || "").trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || fullName.length < 2 || fullName.length > 120 || mobile.length > 32) return NextResponse.json({ error: "Enter a valid name and email address." }, { status: 400 });
-    const origin = process.env.NEXT_PUBLIC_SITE_URL;
-    if (!origin) return NextResponse.json({ error: "NEXT_PUBLIC_SITE_URL is not configured." }, { status: 503 });
+    const origin = process.env.INVESTOR_SITE_URL;
+    if (!origin) return NextResponse.json({ error: "INVESTOR_SITE_URL is not configured." }, { status: 503 });
     const admin = createInvestorAdminClient();
     const { data: invitation, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo: `${origin}/auth/callback?next=/investment/reset-password` });
     if (inviteError || !invitation.user) return NextResponse.json({ error: "Could not send the investor invitation." }, { status: 409 });

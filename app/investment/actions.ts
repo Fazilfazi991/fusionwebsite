@@ -1,22 +1,25 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { createInvestorServerClient } from "@/lib/supabase/investor-server";
+import { createInvestorServerClient, hasInvestorSupabaseConfig } from "@/lib/supabase/investor-server";
 
 export async function investorSignIn(formData: FormData) {
   const email = String(formData.get("email") || "").trim();
   const password = String(formData.get("password") || "");
   if (!email || !password) redirect("/investment/login?error=credentials");
-  let failed = false;
+  if (!hasInvestorSupabaseConfig()) redirect("/investment/login?error=configuration");
+  let failure: "credentials" | "unavailable" | null = null;
+  let admin = false;
   try {
     const supabase = await createInvestorServerClient();
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    failed = Boolean(error);
+    if (error) failure = error.status === 400 || error.status === 401 ? "credentials" : "unavailable";
+    else admin = data.user?.app_metadata?.investment_role === "admin";
   } catch {
-    failed = true;
+    failure = "unavailable";
   }
-  if (failed) redirect("/investment/login?error=credentials");
-  redirect("/investment/dashboard");
+  if (failure) redirect(`/investment/login?error=${failure}`);
+  redirect(admin ? "/admin/investments" : "/investment/dashboard");
 }
 
 export async function investorSignOut() {

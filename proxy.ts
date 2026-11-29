@@ -4,8 +4,10 @@ import { NextResponse, type NextRequest } from "next/server";
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const isLogin = pathname === "/investment/login";
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const isPasswordReset = pathname === "/investment/reset-password";
+  const isOnboarding = pathname === "/investment/onboarding" || pathname === "/investment/verification-pending";
+  const url = process.env.INVESTOR_SUPABASE_URL;
+  const key = process.env.INVESTOR_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) {
     if (isLogin) return NextResponse.next();
     return NextResponse.redirect(new URL("/investment/login?error=configuration", request.url));
@@ -32,14 +34,23 @@ export async function proxy(request: NextRequest) {
     destination.searchParams.set("error", user ? "forbidden" : "unauthorized");
     return NextResponse.redirect(destination);
   }
+  if (isPasswordReset) return response;
   if (!isAdmin) {
-    const { data: profile, error } = await supabase.from("investor_profiles").select("account_status").eq("user_id", user.id).maybeSingle();
-    if (error || !profile || profile.account_status !== "active") {
-      await supabase.auth.signOut();
+    const { data: profile, error } = await supabase.from("investor_profiles").select("account_status,onboarding_status").eq("user_id", user.id).maybeSingle();
+    if (error || !profile) {
       const destination = new URL("/investment/login", request.url);
       destination.searchParams.set("error", "suspended");
       return NextResponse.redirect(destination);
     }
+    if (profile.account_status !== "active" || profile.onboarding_status !== "active") {
+      const target = profile.onboarding_status === "payment_verification_pending" ? "/investment/verification-pending" : "/investment/onboarding";
+      if (isOnboarding && pathname === target) return response;
+      const destination = new URL(target, request.url);
+      if (profile.onboarding_status === "invitation_expired") destination.searchParams.set("error", "expired");
+      else if (profile.onboarding_status === "invitation_revoked") destination.searchParams.set("error", "invalid");
+      return NextResponse.redirect(destination);
+    }
+    if (isOnboarding) return NextResponse.redirect(new URL("/investment/dashboard", request.url));
   }
   return response;
 }

@@ -32,13 +32,21 @@ export async function isDatabaseReady() {
 }
 
 export async function getSettings(): Promise<AgencySettings | null> {
-  const supabase = getSupabaseAdmin();
-  const { data, error } = await supabase.from("agency_settings").select("*").limit(1).maybeSingle();
-  if (error) {
-    if (isMissingSchemaError(error)) return null;
-    throwReadableError(error);
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase.from("agency_settings").select("*").limit(1).maybeSingle();
+    if (error) {
+      if (isMissingSchemaError(error)) return null;
+      throwReadableError(error);
+    }
+    return data;
+  } catch (error) {
+    // The email dashboard intentionally renders a setup state before its database is configured.
+    if (error instanceof Error && error.message.includes("environment variables are missing")) {
+      return null;
+    }
+    throw error;
   }
-  return data;
 }
 
 export async function upsertSettings(input: Partial<AgencySettings>) {

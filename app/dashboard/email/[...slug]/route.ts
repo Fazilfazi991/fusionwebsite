@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
-export function GET(request: Request, { params }: { params: { slug: string[] } }) {
-  return NextResponse.redirect(new URL(`/email/${params.slug.join("/")}`, request.url));
+export async function GET(request: Request, { params }: { params: Promise<{ slug: string[] }> }) {
+  const { slug } = await params;
+  return NextResponse.redirect(new URL(`/email/${slug.join("/")}`, request.url));
 }

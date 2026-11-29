@@ -13,9 +13,12 @@ export async function POST(request: Request) {
     const [whole, fraction = ""] = amount.split(".");
     const amountMinor = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
     if (!Number.isSafeInteger(amountMinor) || amountMinor < 100000 || amountMinor > 100000000000) return NextResponse.json({ error: "Demo submissions must be between ₹1,000 and ₹1,000,000,000." }, { status: 400 });
+    const utrReference = String(form.get("utr") || "").trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9/-]{5,63}$/.test(utrReference)) {
+      return NextResponse.json({ error: "Enter a valid test UTR or transaction reference (6–64 letters, numbers, / or -)." }, { status: 400 });
+    }
     const idempotencyKey = String(form.get("idempotencyKey") || "");
     if (!/^[0-9a-f-]{36}$/i.test(idempotencyKey)) return NextResponse.json({ error: "Invalid request reference." }, { status: 400 });
-    const syntheticReference = `DEMO-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
     const file = form.get("screenshot");
     let screenshotPath: string | null = null;
     if (file instanceof File && file.size > 0) {
@@ -34,7 +37,7 @@ export async function POST(request: Request) {
       if (uploadError) return NextResponse.json({ error: "Could not securely upload the sample file." }, { status: 400 });
     }
     const { data, error } = await supabase.from("payment_submissions").insert({
-      user_id: user.id, amount_minor: amountMinor, synthetic_reference: syntheticReference,
+      user_id: user.id, amount_minor: amountMinor, synthetic_reference: utrReference,
       idempotency_key: idempotencyKey, screenshot_path: screenshotPath, status: "submitted", environment: "sandbox"
     }).select("id,user_id,amount_minor,synthetic_reference,status,created_at").single();
     if (error?.code === "23505") {
@@ -43,6 +46,8 @@ export async function POST(request: Request) {
         if (screenshotPath) await supabase.storage.from("investor-private").remove([screenshotPath]);
         return NextResponse.json(existing, { status: 200 });
       }
+      if (screenshotPath) await supabase.storage.from("investor-private").remove([screenshotPath]);
+      return NextResponse.json({ error: "That UTR or transaction reference has already been submitted." }, { status: 409 });
     }
     if (error || !data) {
       if (screenshotPath) await supabase.storage.from("investor-private").remove([screenshotPath]);

@@ -1,11 +1,9 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { createInvestorAdminClient, createInvestorServerClient } from "@/lib/supabase/investor-server";
+import { createInvestorAdminClient } from "@/lib/supabase/investor-server";
 
 const headers = { "Cache-Control": "private, no-store" };
-// Do not disclose whether an email is already registered in the API response.
-// An authenticated session is set only after creating a new application.
-const accepted = () => NextResponse.json({ status: "processing" }, { status: 202, headers });
+const generic = () => NextResponse.json({ status: "email_verification_pending" }, { status: 202, headers });
 
 export async function POST(request: Request) {
   try {
@@ -25,11 +23,6 @@ export async function POST(request: Request) {
     const address = String(body.address || "").trim();
     const identityType = String(body.identityType || "");
     const identity = String(body.identity || "").trim().toUpperCase();
-    const password = typeof body.password === "string" ? body.password : "";
-    const confirmPassword = typeof body.confirmPassword === "string" ? body.confirmPassword : "";
-    if (password.length < 8 || password.length > 128 || password !== confirmPassword) {
-      return NextResponse.json({ error: "Choose matching passwords of at least 8 characters." }, { status: 400, headers });
-    }
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || name.length < 2 || name.length > 120 || address.length < 5 || address.length > 500 || !/^\+?[0-9 -]{7,20}$/.test(mobile) || !["PAN", "Aadhaar"].includes(identityType) || !/^TEST-[A-Z0-9]{4,12}$/.test(identity)) {
       return NextResponse.json({ error: "Enter a valid email, name, sample address, mobile number and synthetic identity in the format TEST-XXXX." }, { status: 400, headers });
     }
@@ -45,14 +38,20 @@ export async function POST(request: Request) {
     const { data: terms, error: termsError } = await admin.from("sandbox_global_terms").select("id").order("version", { ascending: false }).limit(1).maybeSingle();
     if (termsError || !terms) return NextResponse.json({ error: "Sandbox terms are not configured." }, { status: 503, headers });
 
-    // Confirmation here permits sandbox sign-in; it does not verify ownership of the address.
-    const { data: created, error: createError } = await admin.auth.admin.createUser({ email, password, email_confirm: true, app_metadata: { investment_role: "investor" } });
+    const { data: created, error: createError } = await admin.auth.admin.createUser({ email, email_confirm: false, app_metadata: { investment_role: "investor" } });
     if (createError || !created.user) {
-      return accepted();
+      // Only resend to an existing unverified applicant created by this route.
+      // Responses remain indistinguishable for existing accounts.
+      const { data: previous } = await admin.from("investor_invitations").select("auth_user_id").eq("recipient_email", email).eq("self_registered", true).maybeSingle();
+      if (previous) {
+        const { data: prior } = await admin.auth.admin.getUserById(previous.auth_user_id);
+        if (prior.user && !prior.user.email_confirmed_at) await admin.auth.admin.inviteUserByEmail(email, { redirectTo: `${new URL(siteUrl).origin}/auth/verify` });
+      }
+      return generic();
     }
     const tokenHash = createHash("sha256").update(randomBytes(32)).digest("hex");
     const reference = `FVG-I-${randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase()}`;
-    const { error: setupError } = await admin.rpc("initialize_common_auto_sandbox_application", {
+    const { error: setupError } = await admin.rpc("initialize_common_investor_application", {
       p_user_id: created.user.id, p_email: email, p_name: name, p_mobile: mobile, p_address: address,
       p_identity_type: identityType, p_masked_identity: `TEST-••••${identity.slice(-4)}`, p_reference: reference, p_token_hash: tokenHash
     });
@@ -60,10 +59,10 @@ export async function POST(request: Request) {
       await admin.auth.admin.deleteUser(created.user.id);
       return NextResponse.json({ error: "Registration is unavailable." }, { status: 503, headers });
     }
-    const session = await createInvestorServerClient();
-    const { error: signInError } = await session.auth.signInWithPassword({ email, password });
-    if (signInError) console.error("Investor application sign-in unavailable.");
-    return accepted();
+    const { error: deliveryError } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo: `${new URL(siteUrl).origin}/auth/verify` });
+    // Keep the pending application so the applicant can safely retry delivery.
+    if (deliveryError) console.error("Investor verification email delivery failed.");
+    return generic();
   } catch {
     return NextResponse.json({ error: "Registration is unavailable." }, { status: 503, headers });
   }

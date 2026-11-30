@@ -4,6 +4,12 @@ const nextConfig = {
     "/api/admin/investment/**": ["./lib/investment/templates/*.pdf"],
     "/api/investment/onboarding/agreement": ["./lib/investment/templates/agreement-*.pdf"]
   },
+  async headers() {
+    return ["/investment/:path*", "/admin/investments/:path*"].map((source) => ({
+      source,
+      headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }]
+    }));
+  },
   async rewrites() {
     return [
       {

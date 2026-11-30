@@ -6,7 +6,7 @@ export async function POST(request: Request) {
   try {
     const session = await createInvestorServerClient();
     const { data: { user } } = await session.auth.getUser();
-    if (!user || user.app_metadata?.investment_role === "admin") return NextResponse.json({ error: "Sign in required." }, { status: 401 });
+    if (!user || !user.email_confirmed_at || user.app_metadata?.investment_role === "admin") return NextResponse.json({ error: "Sign in required." }, { status: 401 });
     const admin = createInvestorAdminClient();
     const { data: invitation } = await admin.from("investor_invitations").select("id").eq("auth_user_id", user.id).maybeSingle();
     if (!invitation) return NextResponse.json({ error: "Invitation unavailable." }, { status: 403 });

@@ -11,7 +11,9 @@ export async function proxy(request: NextRequest) {
   const url = process.env.INVESTOR_SUPABASE_URL;
   const key = process.env.INVESTOR_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) {
-    return NextResponse.redirect(new URL("/investment/login?error=configuration", request.url));
+    const redirect = NextResponse.redirect(new URL("/investment/login?error=configuration", request.url));
+    redirect.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return redirect;
   }
 
   let response = NextResponse.next({ request });
@@ -29,6 +31,7 @@ export async function proxy(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   const redirectWithCookies = (destination: URL) => {
     const redirect = NextResponse.redirect(destination);
+    redirect.headers.set("X-Robots-Tag", "noindex, nofollow");
     response.cookies.getAll().forEach(cookie => redirect.cookies.set(cookie));
     return redirect;
   };

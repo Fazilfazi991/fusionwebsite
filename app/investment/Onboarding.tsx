@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import Link from "next/link";
 import styles from "./onboarding.module.css";
 
 type Terms = { id: string; companyName: string; companyAddress: string | null; whatsappNumber?: string; profitShareBasisPoints: number; capitalSettlementTerms: string; minimumAmountMinor: number; periodDays: number; reviewed: boolean; reviewedAmountMinor: number | null };
@@ -12,21 +13,24 @@ const money = (minor: number) => new Intl.NumberFormat("en-IN", { style: "curren
 const maskEmail = (s: string) => { const [name, domain] = s.split("@"); return `${name.slice(0, 1)}•••@${domain}`; };
 const maskMobile = (s: string | null) => s ? `••••${s.slice(-4)}` : "—";
 
-export default function Onboarding({ pending = false, embedded = false, invitationToken }: { pending?: boolean; embedded?: boolean; invitationToken?: string }) {
+export default function Onboarding({ pending = false, embedded = false }: { pending?: boolean; embedded?: boolean }) {
   const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
-  const [step, setStep] = useState<"welcome" | "details">(embedded ? "details" : "welcome");
   const [paymentStep, setPaymentStep] = useState<"amount" | "payment">("amount");
   const [amount, setAmount] = useState(1000);
   const [busy, setBusy] = useState(false);
+  const [needsRegistration, setNeedsRegistration] = useState(false);
+  const [verificationSent, setVerificationSent] = useState(false);
   const key = useRef<string | null>(null);
   const restored = useRef(false);
   const refresh = useCallback(async () => {
     try {
       const response = await fetch("/api/investment/onboarding", { cache: "no-store" });
       const result = await response.json();
+      if (response.status === 401) { setNeedsRegistration(true); setData(null); setError(""); return null; }
       if (!response.ok) throw new Error(result.error);
+      setNeedsRegistration(false);
       setData(result);
       if (!restored.current) {
         restored.current = true;
@@ -40,16 +44,35 @@ export default function Onboarding({ pending = false, embedded = false, invitati
       return result;
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load onboarding."); return null; }
   }, [router]);
-  useEffect(() => { const invite = new URLSearchParams(window.location.search).get("invite"); if (!embedded && invite && /^[A-Za-z0-9_-]{43}$/.test(invite)) sessionStorage.setItem("fusion-onboarding-invite", invite); const initial = setTimeout(() => { void refresh(); }, 0); const timer = setInterval(() => { void refresh(); }, 30000); return () => { clearTimeout(initial); clearInterval(timer); }; }, [refresh, embedded]);
+  useEffect(() => { const initial = setTimeout(() => { void refresh(); }, 0); const timer = setInterval(() => { void refresh(); }, 30000); return () => { clearTimeout(initial); clearInterval(timer); }; }, [refresh]);
+  const register = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); setBusy(true); setError("");
+    try {
+      const form = Object.fromEntries(new FormData(e.currentTarget));
+      const response = await fetch("/api/investment/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not start your application. Please try again.");
+      setVerificationSent(true);
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not start your application."); } finally { setBusy(false); }
+  };
+  const setPassword = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); setBusy(true); setError("");
+    try {
+      const form = Object.fromEntries(new FormData(e.currentTarget));
+      if (form.password !== form.confirmPassword) throw new Error("Passwords must match.");
+      const response = await fetch("/api/investment/onboarding", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "set_password", ...form }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not set your password.");
+      await refresh();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not set your password."); } finally { setBusy(false); }
+  };
   const details = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault(); setBusy(true); setError("");
     try {
       const form = Object.fromEntries(new FormData(e.currentTarget));
-      const invite = invitationToken || new URLSearchParams(window.location.search).get("invite") || sessionStorage.getItem("fusion-onboarding-invite") || "";
-      if (data?.status === "invited" && !invite) throw new Error("Please reopen your original private invitation link to continue.");
-      const response = await fetch("/api/investment/onboarding", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, invite }) });
+      const response = await fetch("/api/investment/onboarding", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
       const result = await response.json(); if (!response.ok) throw new Error(result.error);
-      sessionStorage.removeItem("fusion-onboarding-invite"); if (!embedded) window.history.replaceState(null, "", "/investment/onboarding"); await refresh();
+      if (!embedded) window.history.replaceState(null, "", "/investment/onboarding"); await refresh();
     } catch (err) { setError(err instanceof Error ? err.message : "Could not save details."); } finally { setBusy(false); }
   };
   const reviewTerms = async (e: FormEvent<HTMLFormElement>) => {
@@ -57,7 +80,7 @@ export default function Onboarding({ pending = false, embedded = false, invitati
     const value = Number(new FormData(e.currentTarget).get("amount"));
     const minor = Math.round(value * 100);
     if (!Number.isFinite(value) || !Number.isSafeInteger(minor) || minor < data.terms.minimumAmountMinor || minor > 100000000000) { setError(`The sandbox amount must be at least ${money(data.terms.minimumAmountMinor)}.`); return; }
-    if (data.qrConfig?.fixedAmountMinor != null && minor !== data.qrConfig.fixedAmountMinor) { setError(`The configured sandbox amount is ${money(data.qrConfig.fixedAmountMinor)}. If your invitation amount differs, contact the administrator.`); return; }
+    if (data.qrConfig?.fixedAmountMinor != null && minor !== data.qrConfig.fixedAmountMinor) { setError(`The configured sandbox amount is ${money(data.qrConfig.fixedAmountMinor)}. Contact the administrator if you need help.`); return; }
     setBusy(true); setError("");
     try { const response = await fetch("/api/investment/onboarding", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "review_terms", projectTermsId: data.terms.id, amountMinor: minor, acknowledged: true }) }); const result = await response.json(); if (!response.ok) throw new Error(result.error); const updated = await refresh(); if (!updated || updated.terms?.reviewedAmountMinor !== minor) throw new Error("The reviewed amount changed or could not be confirmed. Please review it again."); setAmount(value); setPaymentStep("payment"); } catch (err) { setError(err instanceof Error ? err.message : "Could not record review."); } finally { setBusy(false); }
   };
@@ -76,12 +99,14 @@ export default function Onboarding({ pending = false, embedded = false, invitati
   return <main className={`${styles.page} ${embedded ? styles.embedded : ""}`}>{!embedded && <header className={styles.header}><Image src="/fusion-ventures-logo.webp" width={640} height={176} alt="Fusion Ventures Global" className={styles.brandLogo}/></header>}<div className={styles.progress} role="progressbar" aria-label="Onboarding progress" aria-valuemin={1} aria-valuemax={4} aria-valuenow={progress}>{[1,2,3,4].map(n => <span key={n} className={n <= progress ? styles.progressActive : ""}/>)}</div><section key={progress} className={styles.card}>
     <p className={styles.eyebrow}>PRIVATE INVESTOR ONBOARDING · SANDBOX</p>
     {error && <p className={styles.error} role="alert">{error}</p>}
-    {!data && !error && <p>Loading your invitation…</p>}
-    {invalid && <><h1>Invitation unavailable</h1><p>This invitation has expired or was revoked. Please contact the administrator for a new invitation.</p></>}
+    {!data && !error && !needsRegistration && <p>Loading your application…</p>}
+    {needsRegistration && !verificationSent && <><h1>Your details</h1><p>Use synthetic identity information for this sandbox. No funds are collected.</p><form onSubmit={register}><label>Full name<input name="name" minLength={2} maxLength={120} autoComplete="name" required/></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required/></label><label>Mobile number<input name="mobile" type="tel" autoComplete="tel" required/></label><label>Sample address<input name="address" minLength={5} maxLength={500} autoComplete="off" required/><small>Use a synthetic address for testing.</small></label><label>Identification type<select name="identityType" defaultValue="PAN"><option>PAN</option><option>Aadhaar</option></select></label><label>Synthetic identifier<input name="identity" placeholder="TEST-1234" pattern="TEST-[A-Za-z0-9]{4,12}" title="Use TEST- followed by 4 to 12 letters or numbers." required/><small>Use TEST- followed by 4–12 letters or numbers. Do not enter a real ID.</small></label><button disabled={busy}>{busy ? "Sending…" : "Continue"}</button></form><Link className={styles.supportLink} href="/investment/login">Already have an account? Sign in</Link></>}
+    {needsRegistration && verificationSent && <><h1>Check your email</h1><p>If the address can be used, you will receive a verification link. Open it to continue your application and set a password.</p><Link className={styles.supportLink} href="/investment/login">Already verified? Sign in</Link></>}
+    {invalid && <><h1>Application unavailable</h1><p>Please contact the administrator for help with your application.</p></>}
     {data && !invalid && waiting && <><h1>Payment verification under process</h1><p>Your application has been submitted successfully. Our team will review your details and contact you through WhatsApp regarding account activation.</p><dl><dt>Applicant</dt><dd>{data.name}</dd><dt>Application reference</dt><dd>{data.applicationReference}</dd><dt>Mobile</dt><dd>{maskMobile(data.mobile)}</dd><dt>Email</dt><dd>{maskEmail(data.email)}</dd><dt>Submitted amount</dt><dd>{data.payment ? money(data.payment.amountMinor) : "—"}</dd><dt>Test reference</dt><dd>{data.payment?.reference || "—"}</dd><dt>Submitted</dt><dd>{data.payment ? new Date(data.payment.createdAt).toLocaleDateString("en-IN") : "—"}</dd><dt>Status</dt><dd>Verification pending</dd></dl><button onClick={() => void refresh()}>Refresh status</button><a className={styles.supportLink} href={`https://wa.me/${(data.terms?.whatsappNumber || "917012923674").replace(/\D/g, "")}?text=${encodeURIComponent(`Hello, I have submitted my Fusion Ventures application. My application reference is ${data.applicationReference}. Please help me with the verification status.`)}`} target="_blank" rel="noreferrer">Contact support on WhatsApp</a></>}
     {data && !invalid && !waiting && data.status === "verification_rejected" && <><h1>Submission not approved</h1><p>Please contact the administrator for help. Dashboard access remains unavailable.</p></>}
-    {data && !invalid && !waiting && data.status === "invited" && step === "welcome" && <><h1>Welcome to Fusion Ventures Global</h1><p>Complete your details and submit a sample payment record for manual review. This sandbox does not collect funds.</p><button onClick={() => setStep("details")}>Continue</button></>}
-    {data && !invalid && !waiting && ((data.status === "invited" && step === "details") || data.status === "correction_required") && <><h1>{data.status === "correction_required" ? "Correction requested" : "Your details"}</h1><p>Use synthetic identity information only. Enter a test identifier beginning with TEST-.</p><form onSubmit={details}><label>Full name<input name="name" defaultValue={data.name === "Investor" ? "" : data.name} minLength={2} maxLength={120} required/></label><label>Mobile number<input name="mobile" defaultValue={data.mobile || ""} required/></label><label>Sample address<input name="address" defaultValue={data.address || ""} minLength={5} maxLength={500} autoComplete="off" required/><small>Sandbox only: use a synthetic address.</small></label><label>Email address<input value={data.email} readOnly/></label><label>Identification type<select name="identityType" defaultValue={data.identityType || "PAN"}><option>PAN</option><option>Aadhaar</option></select></label><label>Synthetic identifier<input name="identity" placeholder="TEST-1234" pattern="TEST-[A-Za-z0-9]{4,12}" title="Use TEST- followed by 4 to 12 letters or numbers, for example TEST-1234." aria-describedby="synthetic-id-help" required/><small id="synthetic-id-help">Sandbox only: enter TEST- followed by 4–12 letters or numbers, such as TEST-1234. Do not enter a real ID.</small></label>{data.status === "invited" && <><label>Choose a password<input name="password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required/></label><label>Confirm password<input name="confirmPassword" type="password" autoComplete="new-password" minLength={8} maxLength={128} required/></label></>}<button disabled={busy}>Save and continue</button></form></>}
+    {data && !invalid && !waiting && data.status === "invited" && <><h1>Review your details</h1><p>Your email has been verified. Check and correct these sandbox details before choosing a password.</p><form onSubmit={setPassword}><label>Full name<input name="name" defaultValue={data.name === "Investor" ? "" : data.name} minLength={2} maxLength={120} required/></label><label>Verified email<input type="email" value={data.email} readOnly/></label><label>Mobile number<input name="mobile" type="tel" defaultValue={data.mobile || ""} required/></label><label>Sample address<input name="address" defaultValue={data.address || ""} minLength={5} maxLength={500} autoComplete="off" required/></label><label>Identification type<select name="identityType" defaultValue={data.identityType || "PAN"}><option>PAN</option><option>Aadhaar</option></select></label><label>Synthetic identifier<input name="identity" placeholder="TEST-1234" pattern="TEST-[A-Za-z0-9]{4,12}" title="Use TEST- followed by 4 to 12 letters or numbers." required/><small>Re-enter a synthetic identifier. Do not enter a real ID.</small></label><label className={styles.acknowledge}><input type="checkbox" name="reviewedDetails" required/> I have reviewed and confirmed these details.</label><label>Choose a password<input name="password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required/></label><label>Confirm password<input name="confirmPassword" type="password" autoComplete="new-password" minLength={8} maxLength={128} required/></label><button disabled={busy}>{busy ? "Saving…" : "Save and continue"}</button></form></>}
+    {data && !invalid && !waiting && data.status === "correction_required" && <><h1>Correction requested</h1><p>Use synthetic identity information only. Enter a test identifier beginning with TEST-.</p><form onSubmit={details}><label>Full name<input name="name" defaultValue={data.name === "Investor" ? "" : data.name} minLength={2} maxLength={120} required/></label><label>Mobile number<input name="mobile" defaultValue={data.mobile || ""} required/></label><label>Sample address<input name="address" defaultValue={data.address || ""} minLength={5} maxLength={500} autoComplete="off" required/></label><label>Email address<input value={data.email} readOnly/></label><label>Identification type<select name="identityType" defaultValue={data.identityType || "PAN"}><option>PAN</option><option>Aadhaar</option></select></label><label>Synthetic identifier<input name="identity" placeholder="TEST-1234" pattern="TEST-[A-Za-z0-9]{4,12}" required/></label><button disabled={busy}>Save and continue</button></form></>}
     {data && !invalid && !waiting && data.status === "details_submitted" && !data.terms && <><h1>Investment terms unavailable</h1><p>The investment terms are not configured. Please contact the administrator.</p></>}
     {data && !invalid && !waiting && data.status === "details_submitted" && data.terms && paymentStep === "amount" && <><h1>Choose an amount</h1><p>Sandbox only. No money is collected.</p><form onSubmit={reviewTerms}><label>Amount (INR)<input name="amount" type="number" inputMode="decimal" min={data.terms.minimumAmountMinor / 100} max="1000000000" step="0.01" value={data.expectedAmountMinor !== null ? data.expectedAmountMinor / 100 : amount} onChange={event => setAmount(Number(event.target.value))} readOnly={data.expectedAmountMinor !== null} required/></label>{data.expectedAmountMinor === null && <div className={styles.amountChips}>{[1000,5000,10000,25000,50000].map(n => <button type="button" key={n} onClick={() => setAmount(n)}>{money(n * 100)}</button>)}</div>}<div className={styles.terms}><b>Investment terms</b><span>{data.terms.companyName} · {data.terms.periodDays} days</span><span>{data.terms.profitShareBasisPoints / 100}% of actual distributable net profit, subject to approved allocation terms.</span><span>Capital settlement: {data.terms.capitalSettlementTerms}</span><span>No fixed or guaranteed profit. Capital can be at risk.</span></div><a className={styles.supportLink} href="/api/investment/onboarding/agreement" target="_blank" rel="noreferrer">Preview sample agreement PDF</a><label className={styles.acknowledge}><input type="checkbox" required/> I have reviewed these sandbox terms and the sample agreement. This is not a signature or real payment.</label><button disabled={busy}>{busy ? "Saving…" : "Continue to payment"}</button></form></>}
     {data && !invalid && !waiting && data.status === "details_submitted" && paymentStep === "payment" && data.terms?.reviewedAmountMinor !== Math.round(amount * 100) && <><h1>Review needed</h1><p>The reviewed amount has changed. Please choose the amount and review the investment terms again.</p><button onClick={() => setPaymentStep("amount")}>Review amount</button></>}

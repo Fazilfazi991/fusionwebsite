@@ -8,7 +8,7 @@ export async function GET() {
   try {
     const session = await createInvestorServerClient();
     const { data: { user } } = await session.auth.getUser();
-    if (!user || user.app_metadata?.investment_role === "admin") return NextResponse.json({ error: "Invitation required." }, { status: 403 });
+    if (!user || !user.email_confirmed_at || user.app_metadata?.investment_role === "admin") return NextResponse.json({ error: "Verified account required." }, { status: 403 });
     const admin = createInvestorAdminClient();
     const { data: invite } = await admin.from("investor_invitations").select("id,global_terms_id").eq("auth_user_id", user.id).maybeSingle();
     if (!invite) return NextResponse.json({ error: "Invitation unavailable." }, { status: 403 });

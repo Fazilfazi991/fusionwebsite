@@ -35,7 +35,7 @@ export default function GlobalInvestmentSettings() {
   }
 
   return <details open><summary>Company and investment terms</summary>
-    <p>Configure the approved details once. New invitations use the latest saved version; earlier accepted terms stay unchanged. These settings apply only to the sandbox.</p>
+    <p>Configure the sandbox details once. New applications use the latest saved version; earlier accepted terms stay unchanged.</p>
     {loading ? <p>Loading settings…</p> : <form key={settings?.version || "new"} onSubmit={save}>
       <label className={styles.label}>Company legal name<input className={styles.loginInput} name="companyName" maxLength={120} defaultValue={settings?.company_name || "Fusion Ventures FZ LLC"} required/></label>
       <label className={styles.label}>Company address (optional)<input className={styles.loginInput} name="companyAddress" maxLength={500} defaultValue={settings?.company_address || ""}/></label>

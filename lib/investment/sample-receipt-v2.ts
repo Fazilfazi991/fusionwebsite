@@ -1,6 +1,7 @@
 import "server-only";
 import { degrees, PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { readVerifiedTemplate } from "./template-assets";
+import { moveWatermarkBehindContent } from "./watermark";
 
 export type MinimalSandboxReceiptData = {
   receiptReference: string; investmentReference: string; companyName: string;
@@ -19,6 +20,9 @@ export async function renderMinimalSandboxReceipt(data: MinimalSandboxReceiptDat
   const page = pdf.getPage(0);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  // Keep the watermark below both the template and the personalized content.
+  page.drawText("SIMULATED PAYMENT - NOT PROOF OF FUNDS", { x: 27, y: 261, size: 12, font: bold, color: rgb(0.7, 0.1, 0.1), opacity: 0.10, rotate: degrees(33) });
+  moveWatermarkBehindContent(page);
   const ink = rgb(0.08, 0.15, 0.27);
   const amount = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(data.amountMinor / 100);
   if (bold.widthOfTextAtSize(amount, 15) > 240) throw new Error("Receipt amount exceeds template space");
@@ -29,7 +33,6 @@ export async function renderMinimalSandboxReceipt(data: MinimalSandboxReceiptDat
   };
   write(data.receiptReference, 421); write(data.investorName, 394); write(data.paymentDate, 367);
   write(data.paymentReference, 340); write(data.investmentReference, 313); write("30 days", 286);
-  page.drawText("SIMULATED PAYMENT - NOT PROOF OF FUNDS", { x: 27, y: 261, size: 12, font: bold, color: rgb(0.7, 0.1, 0.1), opacity: 0.3, rotate: degrees(33) });
   pdf.setTitle("Simulated payment receipt - not proof of funds");
   return pdf.save();
 }

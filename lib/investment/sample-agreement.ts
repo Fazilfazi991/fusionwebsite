@@ -1,6 +1,7 @@
 import "server-only";
 import { degrees, PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { readVerifiedTemplate } from "./template-assets";
+import { moveWatermarkBehindContent } from "./watermark";
 
 export type SampleAgreementData = {
   agreementDate: string; investorName: string; identityType: "PAN" | "Aadhaar"; maskedIdentity: string; address: string;
@@ -32,6 +33,9 @@ export async function renderSampleAgreement(data: SampleAgreementData, expectedT
   const page = pdf.getPage(0);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  // Keep the watermark below both the template and the personalized content.
+  page.drawText("SAMPLE - NOT LEGALLY BINDING", { x: 80, y: 300, size: 26, font: bold, color: rgb(0.7, 0.1, 0.1), opacity: 0.10, rotate: degrees(32) });
+  moveWatermarkBehindContent(page);
   const write = (text: string, x: number, y: number, width: number, size = 6.4) => {
     if (font.widthOfTextAtSize(text, size) > width) throw new Error("Agreement field exceeds template space");
     page.drawRectangle({ x, y: y - 1.5, width, height: 8, color: rgb(1, 1, 1) });
@@ -50,7 +54,6 @@ export async function renderSampleAgreement(data: SampleAgreementData, expectedT
   write(data.maturityDate, 399, 662, 66); write(String(data.profitSharePercent), 123, 649, 24);
   write(data.paymentReference, 398, 649, 68); write(data.beneficiaryName, 171, 635, 88);
   write(data.beneficiaryReference, 326, 635, 97); write(data.capitalSettlementTerms, 266, 533, 258);
-  page.drawText("SAMPLE - NOT LEGALLY BINDING", { x: 80, y: 300, size: 26, font: bold, color: rgb(0.7, 0.1, 0.1), opacity: 0.25, rotate: degrees(32) });
   pdf.setTitle("Sample project investment agreement - not legally binding");
   return pdf.save();
 }

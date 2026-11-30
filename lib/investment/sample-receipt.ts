@@ -1,6 +1,7 @@
 import "server-only";
 
 import { degrees, PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import { moveWatermarkBehindContent } from "./watermark";
 import { readVerifiedTemplate } from "./template-assets";
 
 /** Data must come from an approved sandbox submission and its associated project. */
@@ -30,6 +31,9 @@ export async function renderSampleReceipt(data: SampleReceiptData, expectedTempl
   const page = pdf.getPage(0);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  // Keep the watermark below both the template and the personalized content.
+  page.drawText("SIMULATED PAYMENT - NOT PROOF OF FUNDS", { x: 23, y: 280, size: 13, font: bold, color: rgb(0.7, 0.1, 0.1), rotate: degrees(35), opacity: 0.10 });
+  moveWatermarkBehindContent(page);
   const ink = rgb(0.08, 0.16, 0.29);
   const line = (text: string, x: number, y: number, width: number, size = 9) => {
     if (font.widthOfTextAtSize(text, size) > width) throw new Error("Sample receipt field exceeds template space");
@@ -46,7 +50,6 @@ export async function renderSampleReceipt(data: SampleReceiptData, expectedTempl
   line(data.projectName, 174, 294, 145);
   line(data.projectReference, 174, 269, 145);
   line(data.paymentReference, 174, 244, 145);
-  page.drawText("SIMULATED PAYMENT - NOT PROOF OF FUNDS", { x: 23, y: 280, size: 13, font: bold, color: rgb(0.7, 0.1, 0.1), rotate: degrees(35), opacity: 0.3 });
   pdf.setTitle("Simulated payment receipt - not proof of funds");
   return pdf.save();
 }

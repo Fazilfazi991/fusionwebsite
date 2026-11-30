@@ -1,6 +1,7 @@
 import "server-only";
 import { degrees, PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { readVerifiedTemplate } from "./template-assets";
+import { moveWatermarkBehindContent } from "./watermark";
 
 export type MinimalSandboxAgreementData = {
   agreementReference: string; companyName: string; companyAddress?: string | null;
@@ -26,6 +27,9 @@ export async function renderMinimalSandboxAgreement(data: MinimalSandboxAgreemen
   const page = pdf.getPage(0);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  // Keep the watermark below both the template and the personalized content.
+  page.drawText("SAMPLE - NOT LEGALLY BINDING", { x: 62, y: 270, size: 25, font: bold, color: rgb(0.7, 0.1, 0.1), opacity: 0.10, rotate: degrees(32) });
+  moveWatermarkBehindContent(page);
   const write = (value: string, y: number) => {
     if (regular.widthOfTextAtSize(value, 9) > 360) throw new Error("Agreement field exceeds template space");
     page.drawText(value, { x: 181, y, size: 9, font: regular, color: rgb(0.08, 0.15, 0.27) });
@@ -47,7 +51,6 @@ export async function renderMinimalSandboxAgreement(data: MinimalSandboxAgreemen
   }
   if (lines.length > 2 || lines.some(line => regular.widthOfTextAtSize(line, 8.5) > 499)) throw new Error("Capital settlement terms exceed template space");
   lines.forEach((line, i) => page.drawText(line, { x: 48, y: 285 - i * 12, size: 8.5, font: regular, color: rgb(0.08, 0.15, 0.27) }));
-  page.drawText("SAMPLE - NOT LEGALLY BINDING", { x: 62, y: 270, size: 25, font: bold, color: rgb(0.7, 0.1, 0.1), opacity: 0.22, rotate: degrees(32) });
   pdf.setTitle("Sample investment agreement - not legally binding");
   return pdf.save();
 }

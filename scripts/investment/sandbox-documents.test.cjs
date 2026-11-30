@@ -109,7 +109,11 @@ if (process.argv.includes("--hash-child")) {
   });
 
   test("v2 agreement renders required minimal fields and no project data", async () => {
-    const output = await inspect(await renderMinimalSandboxAgreement(minimalAgreement));
+    const bytes = await renderMinimalSandboxAgreement(minimalAgreement);
+    if (process.env.FVG_PDF_RENDER_DIR) fs.writeFileSync(require("node:path").join(process.env.FVG_PDF_RENDER_DIR, "agreement.pdf"), bytes);
+    const output = await inspect(bytes);
+    assert.ok(output.text.indexOf("SAMPLE - NOT LEGALLY BINDING") < output.text.indexOf("Agreement details"));
+    assert.ok(output.text.indexOf("SAMPLE - NOT LEGALLY BINDING") < output.text.indexOf("Test Investor"));
     assert.equal(output.count, 1);
     assert.ok(Math.abs(output.width - 595.28) < 1 && Math.abs(output.height - 841.89) < 1);
     for (const value of ["FVG-AGR-TEST-001", "Test Investor", "TEST-****1234", "10,000.00", "2026-12-30", "SAMPLE - NOT LEGALLY BINDING"]) assert.ok(output.text.includes(value), `missing ${value}`);
@@ -117,7 +121,11 @@ if (process.argv.includes("--hash-child")) {
   });
 
   test("v2 receipt renders investment reference and is visibly simulated", async () => {
-    const output = await inspect(await renderMinimalSandboxReceipt(minimalReceipt));
+    const bytes = await renderMinimalSandboxReceipt(minimalReceipt);
+    if (process.env.FVG_PDF_RENDER_DIR) fs.writeFileSync(require("node:path").join(process.env.FVG_PDF_RENDER_DIR, "receipt.pdf"), bytes);
+    const output = await inspect(bytes);
+    assert.ok(output.text.indexOf("SIMULATED PAYMENT - NOT PROOF OF FUNDS") < output.text.indexOf("Receipt number"));
+    assert.ok(output.text.indexOf("SIMULATED PAYMENT - NOT PROOF OF FUNDS") < output.text.indexOf("Test Investor"));
     assert.equal(output.count, 1);
     assert.ok(Math.abs(output.width - 419.53) < 1 && Math.abs(output.height - 595.28) < 1);
     for (const value of ["FVG-RCP-000001", "FVG-INV-000001", "10,000.00", "SIMULATED PAYMENT - NOT PROOF OF FUNDS"]) assert.ok(output.text.includes(value), `missing ${value}`);

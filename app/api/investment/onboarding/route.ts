@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     if (name.length < 2 || name.length > 120 || !/^\+?[0-9 -]{7,20}$/.test(mobile) || !["PAN", "Aadhaar"].includes(type) || !/^TEST-[A-Z0-9]{4,12}$/.test(identity)) return NextResponse.json({ error: "Enter a name, mobile number and synthetic identity in the format TEST-XXXX." }, { status: 400, headers });
     if (profile.onboarding_status === "invited") {
       const password = String(body.password || "");
-      if (password.length < 12 || password.length > 128 || password !== body.confirmPassword) return NextResponse.json({ error: "Choose matching passwords of at least 12 characters." }, { status: 400, headers });
+      if (password.length < 8 || password.length > 128 || password !== body.confirmPassword) return NextResponse.json({ error: "Choose matching passwords of at least 8 characters." }, { status: 400, headers });
       const { error: passwordError } = await session.auth.updateUser({ password });
       if (passwordError) return NextResponse.json({ error: "Could not set the account password." }, { status: 400, headers });
     }

@@ -51,7 +51,7 @@ export async function requestPasswordReset(formData: FormData) {
 
 export async function setInvestorPassword(formData: FormData) {
   const password = String(formData.get("password") || "");
-  if (password.length < 12) redirect("/investment/reset-password?error=password");
+  if (password.length < 8) redirect("/investment/reset-password?error=password");
   let failed = false;
   try {
     const supabase = await createInvestorServerClient();

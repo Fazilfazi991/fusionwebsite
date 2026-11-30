@@ -21,7 +21,7 @@ export async function GET() {
       : supabase.from("investor_profiles").select("user_id,investor_reference,full_name,mobile,account_status,onboarding_status,identity_type,masked_identity,approved_at,created_at").eq("user_id", user.id).limit(1);
     const [profilesResult, investmentsResult, paymentsResult, withdrawalsResult, documentsResult, termsResult, balanceResult, settlementsResult, auditResult] = await Promise.all([
       profileQuery,
-      supabase.from("investment_records").select("id,investment_reference,user_id,principal_minor,started_at,matures_at,status,terms_id").order("created_at", { ascending: false }).limit(100),
+      supabase.from("investment_records").select("id,investment_reference,user_id,principal_minor,started_at,matures_at,status,terms_id,source_payment_submission_id,idempotency_key").order("created_at", { ascending: false }).limit(100),
       supabase.from("payment_submissions").select("id,user_id,amount_minor,synthetic_reference,status,created_at,investment_id,receipt_id,reviewed_at,screenshot_path,invitation_id,expected_amount_minor").order("created_at", { ascending: false }).limit(100),
       supabase.from("withdrawal_requests").select("id,user_id,amount_minor,status,created_at").order("created_at", { ascending: false }).limit(100),
       supabase.from("investor_documents").select("id,document_reference,user_id,investment_id,document_type,status,version,created_at,investment_records(investment_reference)").order("created_at", { ascending: false }).limit(100),
@@ -54,6 +54,7 @@ export async function GET() {
       start: item.started_at,
       maturity: item.matures_at,
       status: item.status,
+      source: item.source_payment_submission_id ? "payment" : item.idempotency_key ? "reinvestment" : "other",
       termsId: item.terms_id,
       completedDays,
       daysRemaining: Math.max(0, Math.ceil((new Date(item.matures_at).getTime() - now) / 86400000)),

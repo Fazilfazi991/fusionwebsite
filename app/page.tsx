@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
@@ -30,7 +31,8 @@ const navItems = [
   { label: "Ventures", href: "/ventures" },
   { label: "Web Portfolio", href: "/web-portfolio" },
   { label: "Business Software", href: "/business-software" },
-  { label: "Contact", href: "#contact" }
+  { label: "Contact", href: "#contact" },
+  { label: "Investor sign in", href: "/investment/login" }
 ];
 
 const whatWeDo = [
@@ -258,15 +260,15 @@ export default function Home() {
             />
           </a>
 
-          <nav className="hidden items-center gap-8 lg:flex">
+          <nav aria-label="Main navigation" className="hidden items-center gap-8 xl:flex">
             {navItems.map((item) => (
-              <a
+              <Link
                 key={item.label}
                 href={item.href}
                 className="text-[11px] font-bold uppercase tracking-[0.08em] text-white/70 transition-colors hover:text-white"
               >
                 {item.label}
-              </a>
+              </Link>
             ))}
           </nav>
 
@@ -279,7 +281,9 @@ export default function Home() {
             </a>
             <button
               aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
-              className="grid h-11 w-11 place-items-center border border-white/20 text-white transition-colors hover:border-[#b99a5b] lg:hidden"
+              aria-expanded={menuOpen}
+              aria-controls="mobile-main-navigation"
+              className="grid h-11 w-11 place-items-center border border-white/20 text-white transition-colors hover:border-[#b99a5b] xl:hidden"
               onClick={() => setMenuOpen((open) => !open)}
             >
               {menuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
@@ -288,17 +292,17 @@ export default function Home() {
         </div>
 
         {menuOpen && (
-          <div className="border-t border-white/10 bg-[#060705] px-5 py-5 lg:hidden">
+          <div id="mobile-main-navigation" className="border-t border-white/10 bg-[#060705] px-5 py-5 xl:hidden">
             <div className="grid gap-4">
               {navItems.map((item) => (
-                <a
+                <Link
                   key={item.label}
                   href={item.href}
-                  className="text-sm font-semibold uppercase tracking-[0.1em] text-white/78"
+                  className="flex min-h-11 items-center text-sm font-semibold uppercase tracking-[0.1em] text-white/78"
                   onClick={() => setMenuOpen(false)}
                 >
                   {item.label}
-                </a>
+                </Link>
               ))}
               <a
                 href="#contact"

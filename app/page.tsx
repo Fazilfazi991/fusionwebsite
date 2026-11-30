@@ -31,8 +31,7 @@ const navItems = [
   { label: "Ventures", href: "/ventures" },
   { label: "Web Portfolio", href: "/web-portfolio" },
   { label: "Business Software", href: "/business-software" },
-  { label: "Contact", href: "#contact" },
-  { label: "Investor sign in", href: "/investment/login" }
+  { label: "Contact", href: "#contact" }
 ];
 
 const whatWeDo = [

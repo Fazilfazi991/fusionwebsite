@@ -23,5 +23,16 @@
 
 .authMode .bottomNav{display:none!important}
 
+.adminRow>.statusGreen{color:#44835c}.adminRow>.statusAmber{color:#ad7b30}.adminRow>.statusGray{color:#777}
+
+@media(max-width:720px){
+  .adminRow{flex-wrap:wrap;align-items:flex-start}
+  .adminRow>div,.adminRow>form,.adminRow>details{flex:1 1 100%;min-width:0}
+  .adminRow>span:last-of-type{display:inline-flex}
+  .adminRow>div span{overflow-wrap:anywhere;line-height:1.5}
+  .adminRow .secondaryButton,.adminRow .textButton{min-height:44px}
+  .adminRow details summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+}
+
 .loginInput{display:block;width:100%;min-height:44px;margin-top:7px;padding:11px 12px;border:1px solid var(--line);border-radius:5px;background:#fff;color:var(--ink);font:inherit}.loginInput:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .authMode{background:#f7f7f5}.authMode .topbar{border:0;background:transparent;max-width:620px;width:100%;margin:auto;padding:0 20px}.authMode .breadcrumb{font-size:12px;font-weight:650;color:#171916}.authMode .content{width:min(560px,100%);padding:20px 20px 50px}.authMode .demoBanner{border-radius:12px;font-size:12px}.authMode .pageHeading{margin:28px 0 20px}.authMode .pageHeading h1{font-size:28px}.authMode .loginPanel{border-radius:22px;padding:26px}.authMode .loginInput{min-height:50px;border-radius:12px;background:#fafaf8;font-size:16px}.authMode .primaryButton{min-height:50px;border-radius:12px;font-size:14px}.authMode .label{font-size:13px}.authMode .loginFootnote,.authMode .supportNote{font-size:12px}.authMode .footer{max-width:620px;width:100%;margin:auto}@media(max-width:600px){.authMode .content{padding:16px 16px 40px}.authMode .loginPanel{padding:22px}.authMode .pageHeading h1{font-size:25px}}

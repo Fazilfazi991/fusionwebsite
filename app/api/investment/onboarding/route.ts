@@ -12,7 +12,7 @@ async function context() {
   const { data: invitation, error } = await admin.from("investor_invitations")
     .select("id,recipient_email,recipient_name,expected_amount_minor,invitation_token_hash,status,expires_at")
     .eq("auth_user_id", user.id).maybeSingle();
-  const { data: profile } = await admin.from("investor_profiles").select("full_name,mobile,onboarding_status,masked_identity,identity_type").eq("user_id", user.id).maybeSingle();
+  const { data: profile } = await admin.from("investor_profiles").select("full_name,mobile,address,onboarding_status,masked_identity,identity_type").eq("user_id", user.id).maybeSingle();
   if (error || !invitation || !profile || invitation.recipient_email.toLowerCase() !== user.email?.toLowerCase()) return null;
   return { session, admin, user, invitation, profile };
 }
@@ -22,13 +22,24 @@ export async function GET() {
     const ctx = await context();
     if (!ctx) return NextResponse.json({ error: "Invitation unavailable." }, { status: 403, headers });
     const { invitation, profile, user, admin } = ctx;
+    const unavailable = ["revoked", "expired"].includes(invitation.status) || (invitation.status === "invited" && new Date(invitation.expires_at).getTime() <= Date.now());
+    let terms = null;
+    let qrConfig = null;
+    if (!unavailable) {
+      const termsResult = await ctx.session.rpc("get_sandbox_invitation_terms", { p_invitation_id: invitation.id });
+      if (termsResult.error) return NextResponse.json({ error: "Project terms are unavailable." }, { status: 503, headers });
+      terms = termsResult.data;
+      const qrResult = await ctx.session.rpc("get_invitee_sandbox_qr_configuration");
+      if (qrResult.error) return NextResponse.json({ error: "Sandbox payment configuration is unavailable." }, { status: 503, headers });
+      qrConfig = qrResult.data;
+    }
     const { data: payment } = await admin.from("payment_submissions").select("amount_minor,synthetic_reference,status,created_at")
       .eq("invitation_id", invitation.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
-    return NextResponse.json({ status: profile.onboarding_status, name: profile.full_name, mobile: profile.mobile,
-      email: user.email, identityType: profile.identity_type, maskedIdentity: profile.masked_identity,
+    return NextResponse.json({ status: profile.onboarding_status, applicationReference: `FVG-APP-${invitation.id.toUpperCase()}`, name: profile.full_name, mobile: profile.mobile,
+      email: user.email, address: profile.address, identityType: profile.identity_type, maskedIdentity: profile.masked_identity,
       expectedAmountMinor: invitation.expected_amount_minor, invitationStatus: invitation.status,
-      expired: invitation.status === "invited" && new Date(invitation.expires_at).getTime() <= Date.now(),
-      payment: payment ? { amountMinor: payment.amount_minor, reference: `••••${payment.synthetic_reference.slice(-4)}`, status: payment.status, createdAt: payment.created_at } : null }, { headers });
+      expired: invitation.status === "invited" && new Date(invitation.expires_at).getTime() <= Date.now(), terms, qrConfig,
+      payment: payment ? { amountMinor: payment.amount_minor, reference: payment.synthetic_reference ? `••••${payment.synthetic_reference.slice(-4)}` : "Reference not provided", status: payment.status, createdAt: payment.created_at } : null }, { headers });
   } catch { return NextResponse.json({ error: "Onboarding is unavailable." }, { status: 503, headers }); }
 }
 
@@ -41,6 +52,12 @@ export async function POST(request: Request) {
     if (invitation.status === "revoked" || invitation.status === "expired" || (invitation.status === "invited" && new Date(invitation.expires_at).getTime() <= Date.now())) {
       return NextResponse.json({ error: "This invitation is invalid or expired. Contact the administrator." }, { status: 403, headers });
     }
+    if (body.action === "review_terms") {
+      if (profile.onboarding_status !== "details_submitted" || body.acknowledged !== true || typeof body.projectTermsId !== "string" || !Number.isSafeInteger(body.amountMinor) || body.amountMinor < 100000 || body.amountMinor > 100000000000) return NextResponse.json({ error: "Review the sandbox terms before continuing." }, { status: 400, headers });
+      const { error } = await session.rpc("review_sandbox_project_terms", { p_invitation_id: invitation.id, p_project_terms_id: body.projectTermsId, p_amount_minor: body.amountMinor });
+      if (error) return NextResponse.json({ error: "Could not record the sandbox review. Please contact the administrator." }, { status: 409, headers });
+      return NextResponse.json({ status: "reviewed" }, { headers });
+    }
     if (!["invited", "details_submitted", "correction_required"].includes(profile.onboarding_status)) return NextResponse.json({ error: "Details cannot be changed at this stage." }, { status: 409, headers });
     if (profile.onboarding_status === "invited") {
       const token = String(body.invite || "");
@@ -48,16 +65,17 @@ export async function POST(request: Request) {
     }
     const name = String(body.name || "").trim();
     const mobile = String(body.mobile || "").trim();
+    const address = String(body.address || "").trim();
     const type = String(body.identityType || "");
     const identity = String(body.identity || "").trim().toUpperCase();
-    if (name.length < 2 || name.length > 120 || !/^\+?[0-9 -]{7,20}$/.test(mobile) || !["PAN", "Aadhaar"].includes(type) || !/^TEST-[A-Z0-9]{4,12}$/.test(identity)) return NextResponse.json({ error: "Enter a name, mobile number and synthetic identity in the format TEST-XXXX." }, { status: 400, headers });
+    if (name.length < 2 || name.length > 120 || address.length < 5 || address.length > 500 || !/^\+?[0-9 -]{7,20}$/.test(mobile) || !["PAN", "Aadhaar"].includes(type) || !/^TEST-[A-Z0-9]{4,12}$/.test(identity)) return NextResponse.json({ error: "Enter a name, sample address, mobile number and synthetic identity in the format TEST-XXXX." }, { status: 400, headers });
     if (profile.onboarding_status === "invited") {
       const password = String(body.password || "");
       if (password.length < 8 || password.length > 128 || password !== body.confirmPassword) return NextResponse.json({ error: "Choose matching passwords of at least 8 characters." }, { status: 400, headers });
       const { error: passwordError } = await session.auth.updateUser({ password });
       if (passwordError) return NextResponse.json({ error: "Could not set the account password." }, { status: 400, headers });
     }
-    const { error } = await admin.from("investor_profiles").update({ full_name: name, mobile, identity_type: type, masked_identity: `TEST-••••${identity.slice(-4)}`, onboarding_status: "details_submitted", updated_at: new Date().toISOString() }).eq("user_id", user.id).eq("onboarding_status", profile.onboarding_status);
+    const { error } = await admin.from("investor_profiles").update({ full_name: name, mobile, address, identity_type: type, masked_identity: `TEST-••••${identity.slice(-4)}`, onboarding_status: "details_submitted", updated_at: new Date().toISOString() }).eq("user_id", user.id).eq("onboarding_status", profile.onboarding_status);
     if (error) return NextResponse.json({ error: "Could not save details." }, { status: 409, headers });
     return NextResponse.json({ status: "details_submitted" }, { headers });
   } catch { return NextResponse.json({ error: "Onboarding is unavailable." }, { status: 503, headers }); }

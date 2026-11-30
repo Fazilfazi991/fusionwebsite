@@ -4,9 +4,10 @@ import { NextResponse, type NextRequest } from "next/server";
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const isLogin = pathname === "/investment/login";
-  if (isLogin) return NextResponse.next();
+  if (isLogin || pathname === "/investment") return NextResponse.next();
   const isPasswordReset = pathname === "/investment/reset-password";
   const isOnboarding = pathname === "/investment/onboarding" || pathname === "/investment/verification-pending";
+  const isInvitation = pathname.startsWith("/investment/invite/");
   const url = process.env.INVESTOR_SUPABASE_URL;
   const key = process.env.INVESTOR_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) {
@@ -43,7 +44,7 @@ export async function proxy(request: NextRequest) {
     }
     if (profile.account_status !== "active" || profile.onboarding_status !== "active") {
       const target = profile.onboarding_status === "payment_verification_pending" ? "/investment/verification-pending" : "/investment/onboarding";
-      if (isOnboarding && pathname === target) return response;
+      if ((isOnboarding && pathname === target) || (isInvitation && profile.onboarding_status === "invited")) return response;
       const destination = new URL(target, request.url);
       if (profile.onboarding_status === "invitation_expired") destination.searchParams.set("error", "expired");
       else if (profile.onboarding_status === "invitation_revoked") destination.searchParams.set("error", "invalid");

@@ -1,12 +1,13 @@
 import { PDFDocument, StandardFonts, rgb, degrees } from "pdf-lib";
 import { NextResponse } from "next/server";
-import { createInvestorServerClient } from "@/lib/supabase/investor-server";
+import { createInvestorAdminClient, createInvestorServerClient } from "@/lib/supabase/investor-server";
 
 const formatINR = (minor: number) => `INR ${new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100)}`;
 const pretty = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase());
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const disposition = new URL(request.url).searchParams.get("preview") === "1" ? "inline" : "attachment";
   try {
     const supabase = await createInvestorServerClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
@@ -17,12 +18,23 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     if (error || !document) return NextResponse.json({ error: "Document not found." }, { status: 404 });
     const { error: auditError } = await supabase.rpc("record_investor_document_access", { p_document_id: document.id });
     if (auditError) return NextResponse.json({ error: "Document access could not be authorized." }, { status: 403 });
-    const { data: storedFile } = await supabase.storage.from("investor-private").download(document.storage_path);
+    const admin = createInvestorAdminClient();
+    const { data: generationJob, error: jobError } = await admin.from("sandbox_document_jobs").select("status").eq("document_id", document.id).maybeSingle();
+    if (jobError) return NextResponse.json({ error: "Document status is unavailable." }, { status: 503 });
+    if (generationJob && generationJob.status !== "complete") return NextResponse.json({ error: "This document is being prepared. Please try again later or contact support." }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+    // Metadata was selected under the caller's RLS and the access RPC above
+    // independently checked and audited authorization. Storage itself is never
+    // exposed directly to investors, so all reads pass through this gate.
+    const { data: storedFile } = await admin.storage.from("investor-private").download(document.storage_path);
     if (storedFile) {
       const storedBytes = await storedFile.arrayBuffer();
       const fileName = document.document_reference.replace(/[^a-zA-Z0-9_-]/g, "_");
-      return new Response(storedBytes, { status: 200, headers: { "Content-Type": document.mime_type, "Content-Disposition": `attachment; filename="${fileName}.${document.mime_type === "application/pdf" ? "pdf" : "bin"}"`, "Cache-Control": "private, no-store" } });
+      return new Response(storedBytes, { status: 200, headers: { "Content-Type": document.mime_type, "Content-Disposition": `${disposition}; filename="${fileName}.${document.mime_type === "application/pdf" ? "pdf" : "bin"}"`, "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" } });
     }
+
+    // Documents with an immutable generation job must never fall back to an
+    // unrelated on-demand sample if storage or generation has failed.
+    if (generationJob) return NextResponse.json({ error: "This document is being prepared. Please try again later or contact support." }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
 
     const [profileResult, investmentResult, receiptResult] = await Promise.all([
       supabase.from("investor_profiles").select("investor_reference,full_name").eq("user_id", document.user_id).maybeSingle(),
@@ -68,7 +80,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       value("Principal", formatINR(Number(investmentResult.data.principal_minor)));
       value("Investment start", new Date(investmentResult.data.started_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }));
       value("Maturity date", new Date(investmentResult.data.matures_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }));
-      value("Illustrative terms", "20% per 30 days · simple interest · no compounding");
+      value("Terms", "See applicable project terms; no profit is guaranteed.");
     }
     if (receiptResult.data) {
       value("Receipt reference", receiptResult.data.receipt_reference);
@@ -90,8 +102,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     new Uint8Array(body).set(bytes);
     return new Response(body, { status: 200, headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="${document.document_reference}.pdf"`,
-      "Cache-Control": "private, no-store"
+      "Content-Disposition": `${disposition}; filename="${document.document_reference.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf"`,
+      "Cache-Control": "private, no-store",
+      "X-Robots-Tag": "noindex, nofollow"
     } });
   } catch {
     return NextResponse.json({ error: "PDF generation is unavailable." }, { status: 503 });

@@ -12,7 +12,7 @@ function minorUnits(value: unknown): number | null | undefined {
 }
 
 function invitationLink(origin: string, token: string, type: "invite" | "magiclink") {
-  const next = `/investment/onboarding?invite=${encodeURIComponent(token)}`;
+  const next = `/investment/invite/${encodeURIComponent(token)}`;
   return `${origin}/auth/callback?next=${encodeURIComponent(next)}&type=${type}`;
 }
 
@@ -27,6 +27,7 @@ export async function POST(request: Request) {
     const email = String(body.email || "").trim().toLowerCase();
     const fullName = String(body.fullName || "").trim();
     const internalNotes = String(body.internalNotes || "").trim();
+    const projectTermsId = String(body.projectTermsId || "").trim();
     const expectedAmountMinor = minorUnits(body.expectedAmount);
     const expiresAt = new Date(String(body.expiresAt || ""));
     const now = Date.now();
@@ -34,6 +35,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Enter a valid recipient email, optional name and short internal note." }, { status: 400 });
     }
     if (expectedAmountMinor === undefined) return NextResponse.json({ error: "The predefined amount must be between ₹1,000 and ₹1,000,000,000." }, { status: 400 });
+    if (!/^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(projectTermsId)) return NextResponse.json({ error: "Select the applicable sandbox project terms before creating an invitation." }, { status: 400 });
+    const { data: project, error: projectError } = await session.from("sandbox_project_terms").select("id").eq("id", projectTermsId).maybeSingle();
+    if (projectError || !project) return NextResponse.json({ error: "The selected sandbox project terms are unavailable." }, { status: 409 });
     if (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= now + 60 * 60 * 1000 || expiresAt.getTime() > now + 30 * 86400000) {
       return NextResponse.json({ error: "Choose an expiry at least one hour from now and within 30 days." }, { status: 400 });
     }
@@ -65,7 +69,7 @@ export async function POST(request: Request) {
       id: invitationId, auth_user_id: generated.user.id, recipient_email: email,
       recipient_name: fullName || null, expected_amount_minor: expectedAmountMinor,
       invitation_token_hash: tokenHash, expires_at: expiresAt.toISOString(), status: "invited",
-      internal_notes: internalNotes || null, created_by: user.id
+      internal_notes: internalNotes || null, created_by: user.id, project_terms_id: projectTermsId
     });
     if (invitationError) return NextResponse.json({ error: "Could not save the invitation record." }, { status: 409 });
 
@@ -78,12 +82,12 @@ export async function POST(request: Request) {
     await admin.from("admin_audit_logs").insert({
       actor_id: user.id, actor_role: "admin", action: "create_investor_invitation", affected_table: "investor_invitations",
       affected_record_id: generated.user.id,
-      new_state: { investor_reference: investorReference, expected_amount_minor: expectedAmountMinor, expires_at: expiresAt.toISOString() }
+      new_state: { investor_reference: investorReference, expected_amount_minor: expectedAmountMinor, expires_at: expiresAt.toISOString(), project_terms_id: projectTermsId }
     });
     const callback = new URL("/auth/callback", origin);
     callback.searchParams.set("token_hash", generated.properties.hashed_token);
     callback.searchParams.set("type", "invite");
-    callback.searchParams.set("next", `/investment/onboarding?invite=${encodeURIComponent(rawToken)}`);
+    callback.searchParams.set("next", `/investment/invite/${encodeURIComponent(rawToken)}`);
     return NextResponse.json({ userId: generated.user.id, investorReference, invitationId, invitationLink: callback.toString(), expiresAt: expiresAt.toISOString() }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return NextResponse.json({ error: "Investor backend is not configured." }, { status: 503 });

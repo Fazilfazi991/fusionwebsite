@@ -5,7 +5,7 @@ import { createInvestorAdminClient, createInvestorServerClient } from "@/lib/sup
 function minorUnits(value: unknown): number | null | undefined {
   const raw = String(value ?? "").trim();
   if (!raw) return null;
-  if (!/^\d{1,9}(\.\d{1,2})?$/.test(raw)) return undefined;
+  if (!/^\d{1,10}(\.\d{1,2})?$/.test(raw)) return undefined;
   const [whole, fraction = ""] = raw.split(".");
   const amount = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
   return Number.isSafeInteger(amount) && amount >= 100000 && amount <= 100000000000 ? amount : undefined;

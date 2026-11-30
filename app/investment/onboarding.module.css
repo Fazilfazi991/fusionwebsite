@@ -6,3 +6,4 @@
 
 .qr{margin-left:auto;margin-right:auto}
 .qr{width:max-content;height:auto;display:grid;place-items:center;gap:8px;padding:16px;background:#fff;text-align:center}.qr strong{font-size:10px;letter-spacing:.06em;color:#8a342e}
+.embedded{min-height:0;padding:18px;background:transparent}.embedded .progress{margin-bottom:14px}.embedded .card{border:0;border-radius:0;padding:8px 4px;max-width:none}.embedded .card form{gap:12px;margin-top:16px}.embedded .card h1{font-size:24px}.embedded .card p{line-height:1.45}.embedded .card dl{margin:14px 0}.embedded .terms{padding:12px;gap:5px}.embedded .card{animation:step-appear .16s ease-out}@keyframes step-appear{from{opacity:.5;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.embedded .card{animation:none}}

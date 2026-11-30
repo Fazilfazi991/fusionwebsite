@@ -23,18 +23,42 @@ async function isValidInvitation(token: string) {
     const { data: invitation } = await admin.from("investor_invitations").select("invitation_token_hash,status,expires_at,recipient_email").eq("auth_user_id", user.id).maybeSingle();
     const actual = createHash("sha256").update(token).digest();
     const expected = invitation?.invitation_token_hash && /^[a-f0-9]{64}$/.test(invitation.invitation_token_hash) ? Buffer.from(invitation.invitation_token_hash, "hex") : null;
-    return Boolean(expected && timingSafeEqual(actual, expected) && invitation?.status === "invited" && new Date(invitation.expires_at).getTime() > Date.now() && invitation.recipient_email.toLowerCase() === user.email?.toLowerCase());
+    return Boolean(expected && timingSafeEqual(actual, expected) && (invitation?.status === "consumed" || (invitation?.status === "invited" && new Date(invitation.expires_at).getTime() > Date.now())) && invitation.recipient_email.toLowerCase() === user.email?.toLowerCase());
   } catch { return false; }
+}
+
+async function publicTerms() {
+  try {
+    const session = await createInvestorServerClient();
+    const { data, error } = await session.rpc("get_public_sandbox_terms");
+    if (error || !data || !Number.isSafeInteger(data.minimumAmountMinor) || !Number.isInteger(data.periodDays) || !Number.isInteger(data.profitShareBasisPoints) || typeof data.whatsappNumber !== "string") return undefined;
+    return { minimumAmountMinor: data.minimumAmountMinor as number, periodDays: data.periodDays as number, profitShareBasisPoints: data.profitShareBasisPoints as number, whatsappNumber: data.whatsappNumber as string };
+  } catch { return undefined; }
+}
+
+async function invitedTerms() {
+  try {
+    const session = await createInvestorServerClient();
+    const { data: { user } } = await session.auth.getUser();
+    if (!user) return undefined;
+    const admin = createInvestorAdminClient();
+    const { data: invitation } = await admin.from("investor_invitations").select("id,global_terms_id").eq("auth_user_id", user.id).maybeSingle();
+    if (!invitation?.global_terms_id) return undefined;
+    const { data } = await session.rpc("get_sandbox_global_invitation_terms", { p_invitation_id: invitation.id });
+    const terms = data?.terms;
+    if (!terms || !Number.isSafeInteger(terms.minimum_amount_minor) || !Number.isInteger(terms.period_days) || !Number.isInteger(terms.profit_share_basis_points) || typeof terms.whatsapp_number !== "string") return undefined;
+    return { minimumAmountMinor: terms.minimum_amount_minor as number, periodDays: terms.period_days as number, profitShareBasisPoints: terms.profit_share_basis_points as number, whatsappNumber: terms.whatsapp_number as string };
+  } catch { return undefined; }
 }
 
 export default async function InvestmentPage({ searchParams, params }: { searchParams: Promise<Query>; params: Promise<{ section?: string[] }> }) {
   const parts = (await params).section;
   const section = parts?.[0];
-  if (!section) return <InvestmentLanding />;
+  if (!section) return <InvestmentLanding terms={await publicTerms()} />;
   if (section === "invite") {
     const token = parts?.[1] || "";
     const valid = parts?.length === 2 && await isValidInvitation(token);
-    return <InvestmentLanding invitation={valid ? token : undefined} invalidInvitation={!valid} />;
+    return <InvestmentLanding invitation={valid ? token : undefined} invalidInvitation={!valid} terms={valid ? await invitedTerms() : await publicTerms()} />;
   }
   if (section === "onboarding" || section === "verification-pending") return <Onboarding pending={section === "verification-pending"} />;
   const query = await searchParams;

@@ -14,7 +14,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     try {
       await validateSandboxDocumentsBeforeApproval(id, user.id);
     } catch {
-      return NextResponse.json({ error: "Cannot approve: check the investor, project and reconciliation details, including supported characters and field lengths for the sample PDFs." }, { status: 409 });
+      return NextResponse.json({ error: "Cannot approve: check the investor, global terms and reconciliation details, including supported characters and field lengths for the sample PDFs." }, { status: 409 });
     }
     const { data, error } = await supabase.rpc("verify_sandbox_payment", { p_submission_id: id, p_admin_notes: notes });
     if (error) return NextResponse.json({ error: "Could not verify this demo submission." }, { status: 409 });

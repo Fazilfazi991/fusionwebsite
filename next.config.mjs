@@ -2,7 +2,7 @@
 const nextConfig = {
   outputFileTracingIncludes: {
     "/api/admin/investment/**": ["./lib/investment/templates/*.pdf"],
-    "/api/investment/onboarding/agreement": ["./lib/investment/templates/agreement-reference-v1.pdf"]
+    "/api/investment/onboarding/agreement": ["./lib/investment/templates/agreement-*.pdf"]
   },
   async rewrites() {
     return [

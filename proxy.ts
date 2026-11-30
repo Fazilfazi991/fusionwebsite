@@ -27,12 +27,17 @@ export async function proxy(request: NextRequest) {
   });
 
   const { data: { user } } = await supabase.auth.getUser();
+  const redirectWithCookies = (destination: URL) => {
+    const redirect = NextResponse.redirect(destination);
+    response.cookies.getAll().forEach(cookie => redirect.cookies.set(cookie));
+    return redirect;
+  };
   const isAdminArea = pathname.startsWith("/admin/investments");
   const isAdmin = user?.app_metadata?.investment_role === "admin";
   if (!user || (isAdminArea && !isAdmin)) {
     const destination = new URL("/investment/login", request.url);
     destination.searchParams.set("error", user ? "forbidden" : "unauthorized");
-    return NextResponse.redirect(destination);
+    return redirectWithCookies(destination);
   }
   if (isPasswordReset) return response;
   if (!isAdmin) {
@@ -40,17 +45,17 @@ export async function proxy(request: NextRequest) {
     if (error || !profile) {
       const destination = new URL("/investment/login", request.url);
       destination.searchParams.set("error", "suspended");
-      return NextResponse.redirect(destination);
+      return redirectWithCookies(destination);
     }
     if (profile.account_status !== "active" || profile.onboarding_status !== "active") {
       const target = profile.onboarding_status === "payment_verification_pending" ? "/investment/verification-pending" : "/investment/onboarding";
-      if ((isOnboarding && pathname === target) || (isInvitation && profile.onboarding_status === "invited")) return response;
+      if ((isOnboarding && pathname === target) || (isInvitation && ["invited", "details_submitted", "correction_required", "payment_verification_pending", "verification_rejected"].includes(profile.onboarding_status))) return response;
       const destination = new URL(target, request.url);
       if (profile.onboarding_status === "invitation_expired") destination.searchParams.set("error", "expired");
       else if (profile.onboarding_status === "invitation_revoked") destination.searchParams.set("error", "invalid");
-      return NextResponse.redirect(destination);
+      return redirectWithCookies(destination);
     }
-    if (isOnboarding) return NextResponse.redirect(new URL("/investment/dashboard", request.url));
+    if (isOnboarding || isInvitation) return redirectWithCookies(new URL("/investment/dashboard", request.url));
   }
   return response;
 }

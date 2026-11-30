@@ -10,7 +10,7 @@ async function context() {
   if (!user || user.app_metadata?.investment_role === "admin") return null;
   const admin = createInvestorAdminClient();
   const { data: invitation, error } = await admin.from("investor_invitations")
-    .select("id,recipient_email,recipient_name,expected_amount_minor,invitation_token_hash,status,expires_at")
+    .select("id,recipient_email,recipient_name,expected_amount_minor,invitation_token_hash,status,expires_at,global_terms_id")
     .eq("auth_user_id", user.id).maybeSingle();
   const { data: profile } = await admin.from("investor_profiles").select("full_name,mobile,address,onboarding_status,masked_identity,identity_type").eq("user_id", user.id).maybeSingle();
   if (error || !invitation || !profile || invitation.recipient_email.toLowerCase() !== user.email?.toLowerCase()) return null;
@@ -26,9 +26,11 @@ export async function GET() {
     let terms = null;
     let qrConfig = null;
     if (!unavailable) {
-      const termsResult = await ctx.session.rpc("get_sandbox_invitation_terms", { p_invitation_id: invitation.id });
+      const termsResult = await ctx.session.rpc(invitation.global_terms_id ? "get_sandbox_global_invitation_terms" : "get_sandbox_invitation_terms", { p_invitation_id: invitation.id });
       if (termsResult.error) return NextResponse.json({ error: "Project terms are unavailable." }, { status: 503, headers });
-      terms = termsResult.data;
+      const raw = termsResult.data;
+      if (raw && invitation.global_terms_id) terms = { id: raw.terms.id, companyName: raw.terms.company_name, companyAddress: raw.terms.company_address, whatsappNumber: raw.terms.whatsapp_number, profitShareBasisPoints: raw.terms.profit_share_basis_points, capitalSettlementTerms: raw.terms.capital_settlement_terms, minimumAmountMinor: raw.terms.minimum_amount_minor, periodDays: raw.terms.period_days, reviewedAmountMinor: raw.reviewedAmountMinor, reviewed: raw.reviewedAmountMinor != null };
+      else if (raw) terms = { id: raw.project.id, companyName: raw.partner.legal_name, companyAddress: raw.partner.registered_address, profitShareBasisPoints: raw.project.profit_share_basis_points, capitalSettlementTerms: raw.project.capital_settlement_terms, minimumAmountMinor: 100000, periodDays: 30, reviewedAmountMinor: raw.reviewedAmountMinor, reviewed: raw.reviewed };
       const qrResult = await ctx.session.rpc("get_invitee_sandbox_qr_configuration");
       if (qrResult.error) return NextResponse.json({ error: "Sandbox payment configuration is unavailable." }, { status: 503, headers });
       qrConfig = qrResult.data;
@@ -54,7 +56,9 @@ export async function POST(request: Request) {
     }
     if (body.action === "review_terms") {
       if (profile.onboarding_status !== "details_submitted" || body.acknowledged !== true || typeof body.projectTermsId !== "string" || !Number.isSafeInteger(body.amountMinor) || body.amountMinor < 100000 || body.amountMinor > 100000000000) return NextResponse.json({ error: "Review the sandbox terms before continuing." }, { status: 400, headers });
-      const { error } = await session.rpc("review_sandbox_project_terms", { p_invitation_id: invitation.id, p_project_terms_id: body.projectTermsId, p_amount_minor: body.amountMinor });
+      const { error } = invitation.global_terms_id
+        ? await session.rpc("review_sandbox_global_terms", { p_invitation_id: invitation.id, p_global_terms_id: body.projectTermsId, p_amount_minor: body.amountMinor })
+        : await session.rpc("review_sandbox_project_terms", { p_invitation_id: invitation.id, p_project_terms_id: body.projectTermsId, p_amount_minor: body.amountMinor });
       if (error) return NextResponse.json({ error: "Could not record the sandbox review. Please contact the administrator." }, { status: 409, headers });
       return NextResponse.json({ status: "reviewed" }, { headers });
     }

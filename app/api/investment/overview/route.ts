@@ -40,16 +40,10 @@ export async function GET() {
     const reconciliationsResult = admin && submissionIds.length ? await supabase.from("sandbox_payment_reconciliations").select("submission_id").in("submission_id", submissionIds) : { data: [], error: null };
     if (reconciliationsResult.error) return NextResponse.json({ error: "Reconciliation data is unavailable." }, { status: 503 });
     const reconciledIds = new Set((reconciliationsResult.data || []).map((item: { submission_id: string }) => item.submission_id));
-    const projectsResult = admin ? await supabase.from("sandbox_project_terms").select("id,project_name,project_reference,version").order("created_at", { ascending: false }).limit(100) : { data: [], error: null };
-    if (projectsResult.error) return NextResponse.json({ error: "Sandbox project data is unavailable." }, { status: 503 });
     const documentIds = (documentsResult.data || []).map((item: { id: string }) => item.id);
     const documentJobsResult = admin && documentIds.length ? await supabase.from("sandbox_document_jobs").select("document_id,status").in("document_id", documentIds) : { data: [], error: null };
     if (documentJobsResult.error) return NextResponse.json({ error: "Document generation data is unavailable." }, { status: 503 });
     const documentJobStatus = new Map((documentJobsResult.data || []).map((item: { document_id: string; status: string }) => [item.document_id, item.status]));
-    const investmentIds = (investmentsResult.data || []).map((item: { id: string }) => item.id);
-    const snapshotsResult = investmentIds.length ? await supabase.from("sandbox_investment_snapshots").select("investment_id,snapshot").in("investment_id", investmentIds) : { data: [], error: null };
-    if (snapshotsResult.error) return NextResponse.json({ error: "Project data is unavailable." }, { status: 503 });
-    const projectNames = new Map((snapshotsResult.data || []).map((item: any) => [item.investment_id, item.snapshot?.project?.project_name]));
     const investmentRefs = new Map((investmentsResult.data || []).map((item: any) => [item.id, item.investment_reference]));
     const investmentAmounts = new Map((investmentsResult.data || []).map((item: any) => [item.id, Number(item.principal_minor) / 100]));
     const namesByUser = new Map(profiles.map((item: any) => [item.user_id, item.full_name]));
@@ -88,7 +82,6 @@ export async function GET() {
     const documents = (documentsResult.data || []).map((item: any) => ({
       id: item.id, title: item.document_type.replaceAll("_", " "), ref: item.document_reference,
       investment: item.investment_records?.investment_reference || "Account document",
-      project: item.investment_id ? projectNames.get(item.investment_id) : undefined,
       category: categoryLabels[item.document_type] || "Statements", date: item.created_at,
       status: item.status, kind: item.document_type, version: item.version,
       generationStatus: admin ? documentJobStatus.get(item.id) : undefined,
@@ -97,7 +90,7 @@ export async function GET() {
     }));
     const availableBalance = Number(balanceResult.data || 0) / 100;
     const settlements = (settlementsResult.data || []).map((item: any) => ({ id: item.id, userId: item.user_id, investmentId: item.investment_id, requestId: item.withdrawal_request_id, amount: Number(item.amount_minor) / 100, created: item.created_at }));
-    return NextResponse.json({ admin, email: admin ? null : user.email, profile: admin ? null : profiles[0] || null, profiles, invitations: invitationsResult.data || [], projects: projectsResult.data || [], investments, submissions, requests, documents, settlements, auditLogs: auditResult.data || [], availableBalance, terms: termsResult.data || [] }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ admin, email: admin ? null : user.email, profile: admin ? null : profiles[0] || null, profiles, invitations: invitationsResult.data || [], investments, submissions, requests, documents, settlements, auditLogs: auditResult.data || [], availableBalance, terms: termsResult.data || [] }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return NextResponse.json({ error: "Investor backend is not configured." }, { status: 503 });
   }

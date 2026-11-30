@@ -10,11 +10,12 @@ export async function GET() {
     const { data: { user } } = await session.auth.getUser();
     if (!user || user.app_metadata?.investment_role === "admin") return NextResponse.json({ error: "Invitation required." }, { status: 403 });
     const admin = createInvestorAdminClient();
-    const { data: invite } = await admin.from("investor_invitations").select("id").eq("auth_user_id", user.id).maybeSingle();
+    const { data: invite } = await admin.from("investor_invitations").select("id,global_terms_id").eq("auth_user_id", user.id).maybeSingle();
     if (!invite) return NextResponse.json({ error: "Invitation unavailable." }, { status: 403 });
-    const { data: terms, error } = await session.rpc("get_sandbox_invitation_terms", { p_invitation_id: invite.id });
-    if (error || !terms || terms.partner?.authorized_to_represent !== true) return NextResponse.json({ error: "Project terms unavailable." }, { status: 403 });
-    const source = await readVerifiedTemplate("agreement-v1");
+    const { data: terms, error } = await session.rpc(invite.global_terms_id ? "get_sandbox_global_invitation_terms" : "get_sandbox_invitation_terms", { p_invitation_id: invite.id });
+    if (error || !terms || (!invite.global_terms_id && terms.partner?.authorized_to_represent !== true)) return NextResponse.json({ error: "Investment terms unavailable." }, { status: 403 });
+    if (invite.global_terms_id && terms.agreementTemplateVersion !== "agreement-sandbox-v2") return NextResponse.json({ error: "Agreement template unavailable." }, { status: 503 });
+    const source = invite.global_terms_id ? await readVerifiedTemplate("agreement-sandbox-v2", terms.agreementTemplateSha256) : await readVerifiedTemplate("agreement-v1");
     const pdf = await PDFDocument.load(source, { updateMetadata: false });
     const page = pdf.getPage(0);
     const font = await pdf.embedFont(StandardFonts.HelveticaBold);

@@ -14,6 +14,6 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     await generateSandboxDocument(job.document_id);
     return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
-    return NextResponse.json({ error: "Document generation is pending. Try again after correcting the project details or retry delay." }, { status: 409 });
+    return NextResponse.json({ error: "Document generation is pending. Try again after correcting the investment details or retry delay." }, { status: 409 });
   }
 }

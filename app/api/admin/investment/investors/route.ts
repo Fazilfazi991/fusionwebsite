@@ -27,7 +27,6 @@ export async function POST(request: Request) {
     const email = String(body.email || "").trim().toLowerCase();
     const fullName = String(body.fullName || "").trim();
     const internalNotes = String(body.internalNotes || "").trim();
-    const projectTermsId = String(body.projectTermsId || "").trim();
     const expectedAmountMinor = minorUnits(body.expectedAmount);
     const expiresAt = new Date(String(body.expiresAt || ""));
     const now = Date.now();
@@ -35,9 +34,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Enter a valid recipient email, optional name and short internal note." }, { status: 400 });
     }
     if (expectedAmountMinor === undefined) return NextResponse.json({ error: "The predefined amount must be between ₹1,000 and ₹1,000,000,000." }, { status: 400 });
-    if (!/^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(projectTermsId)) return NextResponse.json({ error: "Select the applicable sandbox project terms before creating an invitation." }, { status: 400 });
-    const { data: project, error: projectError } = await session.from("sandbox_project_terms").select("id").eq("id", projectTermsId).maybeSingle();
-    if (projectError || !project) return NextResponse.json({ error: "The selected sandbox project terms are unavailable." }, { status: 409 });
+    const { data: terms, error: termsError } = await session.from("sandbox_global_terms").select("id,minimum_amount_minor").order("version", { ascending: false }).limit(1).maybeSingle();
+    if (termsError || !terms) return NextResponse.json({ error: "Save the global sandbox company and investment terms before creating an invitation." }, { status: 409 });
+    if (expectedAmountMinor !== null && expectedAmountMinor < Number(terms.minimum_amount_minor)) return NextResponse.json({ error: "The invited amount is below the configured minimum." }, { status: 400 });
     if (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= now + 60 * 60 * 1000 || expiresAt.getTime() > now + 30 * 86400000) {
       return NextResponse.json({ error: "Choose an expiry at least one hour from now and within 30 days." }, { status: 400 });
     }
@@ -69,7 +68,7 @@ export async function POST(request: Request) {
       id: invitationId, auth_user_id: generated.user.id, recipient_email: email,
       recipient_name: fullName || null, expected_amount_minor: expectedAmountMinor,
       invitation_token_hash: tokenHash, expires_at: expiresAt.toISOString(), status: "invited",
-      internal_notes: internalNotes || null, created_by: user.id, project_terms_id: projectTermsId
+      internal_notes: internalNotes || null, created_by: user.id, global_terms_id: terms.id
     });
     if (invitationError) return NextResponse.json({ error: "Could not save the invitation record." }, { status: 409 });
 
@@ -82,7 +81,7 @@ export async function POST(request: Request) {
     await admin.from("admin_audit_logs").insert({
       actor_id: user.id, actor_role: "admin", action: "create_investor_invitation", affected_table: "investor_invitations",
       affected_record_id: generated.user.id,
-      new_state: { investor_reference: investorReference, expected_amount_minor: expectedAmountMinor, expires_at: expiresAt.toISOString(), project_terms_id: projectTermsId }
+      new_state: { investor_reference: investorReference, expected_amount_minor: expectedAmountMinor, expires_at: expiresAt.toISOString(), global_terms_id: terms.id }
     });
     const callback = new URL("/auth/callback", origin);
     callback.searchParams.set("token_hash", generated.properties.hashed_token);

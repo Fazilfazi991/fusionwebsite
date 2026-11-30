@@ -1,0 +1,53 @@
+import "server-only";
+import { degrees, PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import { readVerifiedTemplate } from "./template-assets";
+
+export type MinimalSandboxAgreementData = {
+  agreementReference: string; companyName: string; companyAddress?: string | null;
+  investorName: string; address: string; mobile: string; email: string;
+  identityType: "PAN" | "Aadhaar"; maskedIdentity: string;
+  amountMinor: number; paymentReference: string; paymentDate: string; maturityDate: string;
+  profitSharePercent: number; capitalSettlementTerms: string;
+};
+
+/** A revised nonbinding sandbox sample. It never creates a signature or a legal agreement. */
+export async function renderMinimalSandboxAgreement(data: MinimalSandboxAgreementData, expectedTemplateSha256?: string): Promise<Uint8Array> {
+  const dateIsValid = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value || "") && Number.isFinite(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+  const masked = data.maskedIdentity?.replaceAll("•", "*") || "";
+  const fields = [data.agreementReference, data.companyName, data.investorName, data.address, data.mobile, data.email, data.paymentReference, data.capitalSettlementTerms];
+  if (fields.some(value => !value?.trim() || /[^\x20-\x7e]/.test(value)) || (data.companyAddress && /[^\x20-\x7e]/.test(data.companyAddress)) ||
+      data.companyName.trim().toLowerCase() !== "fusion ventures fz llc" || !["PAN", "Aadhaar"].includes(data.identityType) || !/^TEST-\*+[A-Z0-9]{1,4}$/i.test(masked) ||
+      !dateIsValid(data.paymentDate) || !dateIsValid(data.maturityDate) || Date.parse(`${data.maturityDate}T00:00:00Z`) - Date.parse(`${data.paymentDate}T00:00:00Z`) !== 30 * 86400000 ||
+      !Number.isSafeInteger(data.amountMinor) || data.amountMinor <= 0 || !Number.isFinite(data.profitSharePercent) || data.profitSharePercent < 0 || data.profitSharePercent > 100) {
+    throw new Error("Invalid sandbox agreement data");
+  }
+  const pdf = await PDFDocument.load(await readVerifiedTemplate("agreement-sandbox-v2", expectedTemplateSha256), { updateMetadata: false });
+  if (pdf.getPageCount() !== 1) throw new Error("Invalid agreement template");
+  const page = pdf.getPage(0);
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const write = (value: string, y: number) => {
+    if (regular.widthOfTextAtSize(value, 9) > 360) throw new Error("Agreement field exceeds template space");
+    page.drawText(value, { x: 181, y, size: 9, font: regular, color: rgb(0.08, 0.15, 0.27) });
+  };
+  write(data.agreementReference, 726); write(data.companyName, 706);
+  write(data.companyAddress?.trim() || "Not provided", 686);
+  write(data.investorName, 660); write(data.address, 640); write(data.mobile, 620); write(data.email, 600);
+  write(`${data.identityType}: ${masked}`, 580);
+  write(`INR ${new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(data.amountMinor / 100)}`, 554);
+  write(data.paymentReference, 534); write(data.paymentDate, 514); write(data.maturityDate, 494);
+  write("30 days", 474); write(`${data.profitSharePercent}% of actual distributable net profit`, 454);
+  const words = data.capitalSettlementTerms.trim().split(/\s+/);
+  const lines: string[] = [];
+  for (const word of words) {
+    const candidate = lines.length ? `${lines[lines.length - 1]} ${word}` : word;
+    if (regular.widthOfTextAtSize(candidate, 8.5) <= 499) {
+      if (lines.length) lines[lines.length - 1] = candidate; else lines.push(candidate);
+    } else lines.push(word);
+  }
+  if (lines.length > 2 || lines.some(line => regular.widthOfTextAtSize(line, 8.5) > 499)) throw new Error("Capital settlement terms exceed template space");
+  lines.forEach((line, i) => page.drawText(line, { x: 48, y: 285 - i * 12, size: 8.5, font: regular, color: rgb(0.08, 0.15, 0.27) }));
+  page.drawText("SAMPLE - NOT LEGALLY BINDING", { x: 62, y: 270, size: 25, font: bold, color: rgb(0.7, 0.1, 0.1), opacity: 0.22, rotate: degrees(32) });
+  pdf.setTitle("Sample investment agreement - not legally binding");
+  return pdf.save();
+}

@@ -52,16 +52,16 @@ export async function requestPasswordReset(formData: FormData) {
 export async function setInvestorPassword(formData: FormData) {
   const password = String(formData.get("password") || "");
   if (password.length < 8) redirect("/investment/reset-password?error=password");
-  let failed = false;
+  let failure: "invalid" | "password-reused" | "password-weak" | "unavailable" | null = null;
   try {
     const supabase = await createInvestorServerClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) failed = true;
+    if (!user) failure = "invalid";
     else {
       const { error } = await supabase.auth.updateUser({ password });
-      failed = Boolean(error);
+      if (error) failure = error.code === "same_password" ? "password-reused" : error.code === "weak_password" ? "password-weak" : "unavailable";
     }
-  } catch { failed = true; }
-  if (failed) redirect("/investment/reset-password?error=invalid");
+  } catch { failure = "unavailable"; }
+  if (failure) redirect(`/investment/reset-password?error=${failure}`);
   redirect("/investment/login?reset=1");
 }

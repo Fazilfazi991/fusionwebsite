@@ -50,6 +50,11 @@ export async function proxy(request: NextRequest) {
       destination.searchParams.set("error", "suspended");
       return redirectWithCookies(destination);
     }
+    if (profile.account_status !== "active" && profile.onboarding_status === "active") {
+      const destination = new URL("/investment/login", request.url);
+      destination.searchParams.set("error", "suspended");
+      return redirectWithCookies(destination);
+    }
     if (profile.account_status !== "active" || profile.onboarding_status !== "active") {
       const target = profile.onboarding_status === "payment_verification_pending" ? "/investment/verification-pending" : "/investment/onboarding";
       if ((isOnboarding && pathname === target) || (isInvitation && ["invited", "details_submitted", "correction_required", "payment_verification_pending", "verification_rejected"].includes(profile.onboarding_status))) return response;

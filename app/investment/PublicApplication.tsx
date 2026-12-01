@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import styles from "./onboarding.module.css";
 
 type PersonalDetails = { name: string; mobile: string; email: string; address: string; identityType: string; identityLast4: string };
@@ -60,7 +61,13 @@ export default function PublicApplication() {
       </form> : <form onSubmit={submit}>
         <label>Investment amount (INR)<input name="amount" type="number" min="1000" max="999999999.99" step="0.01" inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} required/></label>
         <div className={styles.amountChips} aria-label="Quick amount options">{[1000,5000,10000,25000].map(value=><button type="button" key={value} aria-pressed={Number(amount)===value} onClick={()=>setAmount(String(value))}>₹{value.toLocaleString("en-IN")}</button>)}</div>
-        <div className={styles.paymentPlaceholder}><div className={styles.qr} role="img" aria-label="Non-payable QR placeholder">QR unavailable<br/><strong>PAYMENTS DISABLED</strong></div><p><b>Beneficiary:</b> Pending authorization</p><p>When collection is authorized, payment will take place externally through Google Pay, PhonePe or another UPI app. Do not send a payment now. Submit only test evidence or an existing transaction for manual review.</p></div>
+        <section className={styles.paymentPlaceholder} aria-label="Test QR payment reference">
+          <p className={styles.amountDue}>Selected amount <strong>₹{Number(amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
+          <Image className={styles.testQr} src="/investment-test-qr-payments-disabled.png" alt="Test QR graphic. Payments are disabled and the code is not scannable." width={250} height={343}/>
+          <a className={styles.downloadQr} href="/investment-test-qr-payments-disabled.png" download="fusion-ventures-test-qr-payments-disabled.png">Download test QR</a>
+          <p><b>Beneficiary:</b> Thameem AR <span className={styles.pendingTag}>test display — authorization pending</span></p>
+          <p>This is a non-payable test QR. Do not send a payment. After company collection authorization, payment remains external through Google Pay, PhonePe or another UPI app and every submission is manually verified.</p>
+        </section>
         <label>UTR / Transaction Reference Number<input name="reference" minLength={6} maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9\/\-]{5,63}" value={reference} onChange={e=>setReference(e.target.value)} required/></label>
         <label>Payment screenshot<input name="screenshot" type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setScreenshot(e.target.files?.[0] || null)}/><small>Optional PNG, JPEG or WebP, up to 3 MB.{screenshot ? ` Selected: ${screenshot.name}` : ""}</small></label>
         <button disabled={busy}>{busy ? "Submitting…" : "Submit for Verification"}</button>

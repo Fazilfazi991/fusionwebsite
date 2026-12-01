@@ -5,6 +5,11 @@ import { receiptTemplateSha256 } from "@/lib/investment/receipt-template";
 
 const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function safeErrorMessage(error: unknown) {
+  if (error instanceof Error && error.message) return error.message;
+  if (error && typeof error === "object" && "message" in error && typeof error.message === "string" && error.message) return error.message;
+  return "Final receipt issuance is unavailable.";
+}
 export async function POST(request: Request) {
   try {
     if (request.headers.get("origin") !== new URL(request.url).origin) return NextResponse.json({ error: "Invalid request origin." }, { status: 403, headers });
@@ -20,6 +25,6 @@ export async function POST(request: Request) {
     const generated = await generateFinalOfflineReceipt(session, body.submissionId);
     return NextResponse.json({ status: "issued", ...generated }, { headers });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Final receipt issuance is unavailable." }, { status: 409, headers });
+    return NextResponse.json({ error: safeErrorMessage(error) }, { status: 409, headers });
   }
 }

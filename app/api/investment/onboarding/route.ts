@@ -14,7 +14,9 @@ async function context() {
     .eq("auth_user_id", user.id).maybeSingle();
   const { data: profile } = await admin.from("investor_profiles").select("full_name,mobile,address,onboarding_status,masked_identity,identity_type").eq("user_id", user.id).maybeSingle();
   if (error || !invitation || !profile || invitation.recipient_email.toLowerCase() !== user.email?.toLowerCase()) return null;
-  return { session, admin, user, invitation, profile };
+  const { data: offlineAccess, error: offlineError } = await admin.from("offline_pending_access").select("state").eq("user_id", user.id).maybeSingle();
+  if (offlineError) throw offlineError;
+  return { session, admin, user, invitation, profile, offlineAccess };
 }
 
 export async function GET() {
@@ -25,7 +27,8 @@ export async function GET() {
     const unavailable = ["revoked", "expired"].includes(invitation.status) || (invitation.status === "invited" && new Date(invitation.expires_at).getTime() <= Date.now());
     let terms = null;
     let qrConfig = null;
-    if (!unavailable) {
+    const offlineApplication = !!ctx.offlineAccess;
+    if (!unavailable && !offlineApplication) {
       const termsResult = await ctx.session.rpc(invitation.global_terms_id ? "get_sandbox_global_invitation_terms" : "get_sandbox_invitation_terms", { p_invitation_id: invitation.id });
       if (termsResult.error) return NextResponse.json({ error: "Project terms are unavailable." }, { status: 503, headers });
       const raw = termsResult.data;
@@ -40,7 +43,7 @@ export async function GET() {
     return NextResponse.json({ status: profile.onboarding_status, applicationReference: `FVG-APP-${invitation.id.toUpperCase()}`, name: profile.full_name, mobile: profile.mobile,
       email: user.email, address: profile.address, identityType: profile.identity_type, maskedIdentity: profile.masked_identity,
       expectedAmountMinor: invitation.expected_amount_minor, invitationStatus: invitation.status,
-      expired: invitation.status === "invited" && new Date(invitation.expires_at).getTime() <= Date.now(), terms, qrConfig,
+      expired: invitation.status === "invited" && new Date(invitation.expires_at).getTime() <= Date.now(), terms, qrConfig, offlineApplication, offlineAccessState: ctx.offlineAccess?.state || null,
       payment: payment ? { amountMinor: payment.amount_minor, reference: payment.synthetic_reference ? `••••${payment.synthetic_reference.slice(-4)}` : "Reference not provided", status: payment.status, createdAt: payment.created_at } : null }, { headers });
   } catch { return NextResponse.json({ error: "Onboarding is unavailable." }, { status: 503, headers }); }
 }
@@ -72,12 +75,14 @@ export async function POST(request: Request) {
       const verifiedAddress = String(body.address || "").trim();
       const verifiedIdentityType = String(body.identityType || "");
       const verifiedIdentity = String(body.identity || "").trim().toUpperCase();
-      if (verifiedName.length < 2 || verifiedName.length > 120 || verifiedAddress.length < 5 || verifiedAddress.length > 500 || !/^\+?[0-9 -]{7,20}$/.test(verifiedMobile) || !["PAN", "Aadhaar"].includes(verifiedIdentityType) || !/^TEST-[A-Z0-9]{4,12}$/.test(verifiedIdentity)) return NextResponse.json({ error: "Review your name, sample address, mobile number and synthetic identity in the format TEST-XXXX." }, { status: 400, headers });
+      const offlineApplication = !!ctx.offlineAccess;
+      if (offlineApplication && ctx.offlineAccess?.state !== "pending") return NextResponse.json({ error: "Application unavailable. Contact support." }, { status: 403, headers });
+      if (verifiedName.length < 2 || verifiedName.length > 120 || !/^\+?[0-9 -]{7,20}$/.test(verifiedMobile) || (!offlineApplication && (verifiedAddress.length < 5 || verifiedAddress.length > 500 || !["PAN", "Aadhaar"].includes(verifiedIdentityType) || !/^TEST-[A-Z0-9]{4,12}$/.test(verifiedIdentity)))) return NextResponse.json({ error: "Review the requested details and try again." }, { status: 400, headers });
       const { error: passwordError } = await session.auth.updateUser({ password });
       if (passwordError) return NextResponse.json({ error: "Could not set the account password." }, { status: 400, headers });
       // Persist only the details explicitly reviewed by the verified email owner.
       const nextStatus = "details_submitted";
-      const { data: updated, error: profileError } = await admin.from("investor_profiles").update({ full_name: verifiedName, mobile: verifiedMobile, address: verifiedAddress, identity_type: verifiedIdentityType, masked_identity: `TEST-••••${verifiedIdentity.slice(-4)}`, onboarding_status: nextStatus, updated_at: new Date().toISOString() }).eq("user_id", user.id).eq("onboarding_status", "invited").select("user_id").maybeSingle();
+      const { data: updated, error: profileError } = await admin.from("investor_profiles").update({ full_name: verifiedName, mobile: verifiedMobile, ...(offlineApplication ? {} : { address: verifiedAddress, identity_type: verifiedIdentityType, masked_identity: `TEST-••••${verifiedIdentity.slice(-4)}` }), onboarding_status: nextStatus, updated_at: new Date().toISOString() }).eq("user_id", user.id).eq("onboarding_status", "invited").select("user_id").maybeSingle();
       if (profileError || !updated) return NextResponse.json({ error: "Could not complete password setup." }, { status: 409, headers });
       return NextResponse.json({ status: nextStatus }, { headers });
     }

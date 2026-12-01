@@ -1,0 +1,137 @@
+// Synthetic adversarial RLS checks; uses only a fresh network-isolated database.
+const { spawnSync } = require('node:child_process');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+function run(args, input) {
+  const result = spawnSync('docker', args, { input, encoding: 'utf8', timeout: 45000 });
+  if (result.error || result.status !== 0) throw new Error(result.stderr || result.error?.message || 'Docker command failed');
+  return result.stdout.trim();
+}
+let container;
+try {
+  container = run(['run','--rm','-d','--network','none','-e','POSTGRES_HOST_AUTH_METHOD=trust','postgres:17']);
+  if (!/^[a-f0-9]{64}$/.test(container)) throw new Error('Unexpected disposable container ID');
+  let ready = false;
+  for (let i=0;i<30;i++) { if (spawnSync('docker',['exec',container,'pg_isready','-U','postgres']).status===0) { ready=true; break; } Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,1000); }
+  if (!ready) throw new Error('Database unavailable');
+  const sql = input => run(['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-q'],input);
+  sql(`create role anon; create role authenticated; create role service_role; create schema auth;
+    create table auth.users(id uuid primary key,email_confirmed_at timestamptz,banned_until timestamptz,email text);
+    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+    grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;
+    create table public.investor_profiles(user_id uuid primary key,account_status text,onboarding_status text, investor_reference text,full_name text,mobile text,address text,identity_type text,masked_identity text,approved_at timestamptz,updated_at timestamptz);
+    create table public.investor_invitations(auth_user_id uuid,recipient_email text,recipient_name text,invitation_token_hash text,expires_at timestamptz,status text,created_by uuid,self_registered boolean);
+    create table public.admin_audit_logs(id uuid default gen_random_uuid(),actor_id uuid,actor_role text,action text,affected_table text,affected_record_id uuid,previous_state jsonb,new_state jsonb);
+    create function public.is_investment_admin() returns boolean language sql stable as $$ select coalesce(current_setting('request.jwt.claim.admin',true),'')='true' $$;
+    grant select on public.investor_profiles to authenticated; grant execute on function public.is_investment_admin() to authenticated;`);
+  sql(readFileSync(join(__dirname,'../../supabase/migrations/20261130160208_offline_recordkeeping.sql'),'utf8'));
+  sql(readFileSync(join(__dirname,'../../supabase/migrations/20261130170736_offline_historical_submissions.sql'),'utf8'));
+  sql(`insert into auth.users(id,email_confirmed_at) values ('00000000-0000-0000-0000-000000000001',now()),('00000000-0000-0000-0000-000000000002',now()),('00000000-0000-0000-0000-000000000003',null),('00000000-0000-0000-0000-000000000004',now());
+    insert into public.investor_profiles values ('00000000-0000-0000-0000-000000000001','active','active'),('00000000-0000-0000-0000-000000000002','active','active'),('00000000-0000-0000-0000-000000000003','active','active');
+    insert into public.offline_investments(id,investor_id,reference,principal_minor,start_date,evidence_reference,created_by,idempotency_key) values
+    ('00000000-0000-0000-0000-000000000011','00000000-0000-0000-0000-000000000001','ONE',100000,current_date,'private-evidence','00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000021'),
+    ('00000000-0000-0000-0000-000000000012','00000000-0000-0000-0000-000000000002','TWO',200000,current_date,'private-evidence','00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000022');
+    insert into public.offline_investment_events(investment_id,kind,amount_minor,event_date,evidence_reference,created_by,idempotency_key) values
+    ('00000000-0000-0000-0000-000000000011','confirmed_profit',100,current_date,'private-event','00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000023'),
+    ('00000000-0000-0000-0000-000000000012','confirmed_profit',200,current_date,'private-event','00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000024');
+    set role authenticated; select set_config('request.jwt.claim.admin','false',false); select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+    do $$ begin
+      if (select count(*) from public.offline_investments)<>1 or (select count(*) from public.offline_investment_events)<>1 then raise exception 'Cross-investor read possible'; end if;
+      if has_column_privilege('authenticated','public.offline_investments','evidence_reference','select') or has_column_privilege('authenticated','public.offline_investment_events','evidence_reference','select') then raise exception 'Private evidence readable'; end if;
+      begin perform public.request_offline_investment_action('00000000-0000-0000-0000-000000000012','withdrawal',100,'00000000-0000-0000-0000-000000000030'); raise exception 'Cross-investor request accepted'; exception when raise_exception then if sqlerrm<>'Investor record unavailable' then raise; end if; end;
+      declare first_id uuid; retry_id uuid; begin
+        first_id:=public.request_offline_investment_action('00000000-0000-0000-0000-000000000011','withdrawal',100,'00000000-0000-0000-0000-000000000031');
+        retry_id:=public.request_offline_investment_action('00000000-0000-0000-0000-000000000011','withdrawal',100,'00000000-0000-0000-0000-000000000031');
+        if first_id<>retry_id then raise exception 'Retry created a second request'; end if;
+        begin perform public.request_offline_investment_action('00000000-0000-0000-0000-000000000011','withdrawal',101,'00000000-0000-0000-0000-000000000031'); raise exception 'Changed retry accepted'; exception when raise_exception then if sqlerrm<>'Idempotency conflict' then raise; end if; end;
+        begin perform public.request_offline_investment_action('00000000-0000-0000-0000-000000000011','withdrawal',100000000001,'00000000-0000-0000-0000-000000000032'); raise exception 'Over-limit request accepted'; exception when check_violation then null; end;
+      end;
+    end $$;
+    select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+    do $$ begin if (select count(*) from public.offline_investments)<>0 then raise exception 'Unverified account read allowed'; end if; end $$;
+    reset role;
+    do $$ begin if (select count(*) from public.admin_audit_logs where action='request_offline_investment_action')<>1 then raise exception 'Request audit not exactly once'; end if; end $$;
+    set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false); select set_config('request.jwt.claim.admin','true',false);
+    do $$ declare first_id uuid; retry_id uuid; begin
+      first_id:=public.record_offline_investment('00000000-0000-0000-0000-000000000001','X''; DROP TABLE public.investor_profiles; --',12345,current_date,'test evidence','00000000-0000-0000-0000-000000000033');
+      retry_id:=public.record_offline_investment('00000000-0000-0000-0000-000000000001','X''; DROP TABLE public.investor_profiles; --',12345,current_date,'test evidence','00000000-0000-0000-0000-000000000033');
+      if first_id<>retry_id then raise exception 'Admin retry created a second record'; end if;
+      begin perform public.record_offline_investment('00000000-0000-0000-0000-000000000001','DIFFERENT',12345,current_date,'test evidence','00000000-0000-0000-0000-000000000033'); raise exception 'Conflicting admin retry accepted'; exception when raise_exception then if sqlerrm<>'Idempotency conflict' then raise; end if; end;
+    end $$;
+    reset role;
+    do $$ begin if to_regclass('public.investor_profiles') is null or (select count(*) from public.admin_audit_logs where action='record_offline_investment')<>1 then raise exception 'Input handling or audit failed'; end if; end $$;
+    update public.investor_profiles set account_status='suspended' where user_id='00000000-0000-0000-0000-000000000001';
+    set role authenticated; select set_config('request.jwt.claim.admin','false',false); select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+    do $$ begin if (select count(*) from public.offline_investments)<>0 or (select count(*) from public.offline_investment_events)<>0 then raise exception 'Suspended account read allowed'; end if; end $$;`);
+  sql(`reset role;
+    update public.investor_profiles set account_status='active' where user_id='00000000-0000-0000-0000-000000000001';
+    set role authenticated; select set_config('request.jwt.claim.admin','false',false); select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+    do $$ declare first_id uuid; retry_id uuid; begin
+      first_id:=public.submit_completed_offline_transaction('HISTORY123',20000,current_date,'00000000-0000-0000-0000-000000000040');
+      retry_id:=public.submit_completed_offline_transaction('HISTORY123',20000,current_date,'00000000-0000-0000-0000-000000000040');
+      if first_id<>retry_id then raise exception 'Historical retry created a second submission'; end if;
+      begin perform public.submit_completed_offline_transaction('HISTORY123',20001,current_date,'00000000-0000-0000-0000-000000000040'); raise exception 'Historical conflicting retry accepted'; exception when raise_exception then if sqlerrm<>'Idempotency conflict' then raise; end if; end;
+      begin perform public.review_completed_offline_transaction(first_id,'approved','verified','00000000-0000-0000-0000-000000000041'); raise exception 'Investor approved submission'; exception when raise_exception then if sqlerrm<>'Administrator access required' then raise; end if; end;
+      begin update public.offline_historical_submissions set status='approved' where id=first_id; raise exception 'Direct update allowed'; exception when insufficient_privilege then null; end;
+    end $$;
+    select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+    do $$ begin
+      if (select count(*) from public.offline_historical_submissions)<>0 then raise exception 'Other investor submission visible'; end if;
+      begin perform public.submit_completed_offline_transaction('history123',20000,current_date,'00000000-0000-0000-0000-000000000042'); raise exception 'Duplicate reference accepted'; exception when unique_violation then null; end;
+    end $$;
+    select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+    do $$ begin begin perform public.submit_completed_offline_transaction('HISTORY456',20000,current_date,'00000000-0000-0000-0000-000000000043'); raise exception 'Unverified submission allowed'; exception when raise_exception then if sqlerrm<>'Verified applicant required' then raise; end if; end; end $$;
+    select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false); select set_config('request.jwt.claim.admin','true',false);
+    do $$ declare sub uuid; begin select id into sub from public.offline_historical_submissions where transaction_reference='HISTORY123'; perform public.review_completed_offline_transaction(sub,'approved','verified','00000000-0000-0000-0000-000000000041'); end $$;
+    reset role;
+    do $$ begin if (select count(*) from public.offline_investments where reference='HISTORY123')<>1 or (select count(*) from public.admin_audit_logs where action='submit_completed_offline_transaction')<>1 or (select count(*) from public.admin_audit_logs where action='review_completed_offline_transaction')<>1 then raise exception 'Approval record or audit missing'; end if; end $$;
+    update public.investor_profiles set account_status='suspended',onboarding_status='details_submitted' where user_id='00000000-0000-0000-0000-000000000001';
+    set role authenticated; select set_config('request.jwt.claim.admin','false',false); select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+    do $$ begin if (select count(*) from public.offline_historical_submissions)<>0 then raise exception 'Suspended submission visible'; end if; begin perform public.submit_completed_offline_transaction('HISTORY789',20000,current_date,'00000000-0000-0000-0000-000000000044'); raise exception 'Suspended submission allowed'; exception when raise_exception then if sqlerrm<>'Verified applicant required' then raise; end if; end; end $$;`);
+  sql(`reset role;
+    insert into auth.users(id,email) values ('00000000-0000-0000-0000-000000000005','new@example.invalid');
+    select public.initialize_common_investor_application('00000000-0000-0000-0000-000000000005','new@example.invalid','New Applicant','1234567890',null,null,null,'INVNEW','hash');
+    do $$ begin if not exists(select 1 from public.offline_pending_access where user_id='00000000-0000-0000-0000-000000000005' and state='pending') then raise exception 'New registration marker missing'; end if; end $$;
+    update public.investor_profiles set onboarding_status='details_submitted' where user_id='00000000-0000-0000-0000-000000000005';
+    set role authenticated; select set_config('request.jwt.claim.admin','false',false); select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000005',false);
+    do $$ begin begin perform public.submit_completed_offline_transaction('NEWTEST01',1000,current_date,'00000000-0000-0000-0000-000000000050'); raise exception 'Unverified pending submission allowed'; exception when raise_exception then if sqlerrm<>'Verified applicant required' then raise; end if; end; end $$;
+    reset role; update auth.users set email_confirmed_at=now() where id='00000000-0000-0000-0000-000000000005';
+    set role authenticated;
+    select public.submit_completed_offline_transaction('NEWTEST01',1000,current_date,'00000000-0000-0000-0000-000000000050');
+    do $$ begin if (select count(*) from public.offline_investments)<>0 then raise exception 'Pending dashboard data exposed'; end if; end $$;
+    select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false); select set_config('request.jwt.claim.admin','true',false);
+    do $$ declare sub uuid; begin select id into sub from public.offline_historical_submissions where transaction_reference='NEWTEST01'; perform public.review_completed_offline_transaction(sub,'approved','verified offline','00000000-0000-0000-0000-000000000051'); end $$;
+    reset role;
+    do $$ begin if not exists(select 1 from public.investor_profiles where user_id='00000000-0000-0000-0000-000000000005' and account_status='active' and onboarding_status='active') or not exists(select 1 from public.offline_pending_access where user_id='00000000-0000-0000-0000-000000000005' and state='consumed') or (select count(*) from public.offline_investments where reference='NEWTEST01')<>1 then raise exception 'Pending approval failed'; end if; end $$;`);
+  sql(`reset role; select set_config('request.jwt.claim.admin','false',false);
+    insert into auth.users(id,email) values ('00000000-0000-0000-0000-000000000006','suspended@example.invalid'),('00000000-0000-0000-0000-000000000007','rejected@example.invalid');
+    select public.initialize_common_investor_application('00000000-0000-0000-0000-000000000006','suspended@example.invalid','Suspended Applicant','1234567890',null,null,null,'INVSUSP','hash');
+    select public.initialize_common_investor_application('00000000-0000-0000-0000-000000000007','rejected@example.invalid','Rejected Applicant','1234567890',null,null,null,'INVREJ','hash');
+    update auth.users set email_confirmed_at=now() where id in ('00000000-0000-0000-0000-000000000006','00000000-0000-0000-0000-000000000007');
+    update public.investor_profiles set onboarding_status='details_submitted' where user_id in ('00000000-0000-0000-0000-000000000006','00000000-0000-0000-0000-000000000007');
+    set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000006',false);
+    select public.submit_completed_offline_transaction('SUSPEND01',2000,current_date,'00000000-0000-0000-0000-000000000060');
+    select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000007',false);
+    select public.submit_completed_offline_transaction('REJECT001',2000,current_date,'00000000-0000-0000-0000-000000000061');
+    reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false); select set_config('request.jwt.claim.admin','true',false);
+    update public.investor_profiles set account_status='suspended' where user_id='00000000-0000-0000-0000-000000000006';
+    set role authenticated;
+    do $$ declare sub uuid; begin
+      select id into sub from public.offline_historical_submissions where transaction_reference='SUSPEND01';
+      begin perform public.review_completed_offline_transaction(sub,'approved','verified','00000000-0000-0000-0000-000000000062'); raise exception 'Suspended applicant approved'; exception when raise_exception then if sqlerrm<>'Pending applicant unavailable' then raise; end if; end;
+      select id into sub from public.offline_historical_submissions where transaction_reference='REJECT001';
+      perform public.review_completed_offline_transaction(sub,'rejected','not verified','00000000-0000-0000-0000-000000000063');
+    end $$;
+    reset role;
+    do $$ begin
+      if exists(select 1 from public.offline_investments where reference in ('SUSPEND01','REJECT001')) or exists(select 1 from public.investor_profiles where user_id in ('00000000-0000-0000-0000-000000000006','00000000-0000-0000-0000-000000000007') and account_status='active') then raise exception 'Rejected or suspended activated'; end if;
+      if (select count(*) from public.offline_pending_access where user_id in ('00000000-0000-0000-0000-000000000006','00000000-0000-0000-0000-000000000007') and state='revoked')<>2 then raise exception 'Suspension or rejection did not revoke marker'; end if;
+      if (select count(*) from public.admin_audit_logs where action='approve_offline_applicant' and affected_record_id='00000000-0000-0000-0000-000000000005')<>1 then raise exception 'Approval audit missing'; end if;
+    end $$;
+    set role authenticated; select set_config('request.jwt.claim.admin','false',false); select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000006',false);
+    do $$ begin begin perform public.submit_completed_offline_transaction('SUSPEND02',2000,current_date,'00000000-0000-0000-0000-000000000064'); raise exception 'Admin-suspended submission allowed'; exception when raise_exception then if sqlerrm<>'Verified applicant required' then raise; end if; end; end $$;
+    select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000007',false);
+    do $$ begin begin perform public.submit_completed_offline_transaction('REJECT002',2000,current_date,'00000000-0000-0000-0000-000000000065'); raise exception 'Rejected submission allowed'; exception when raise_exception then if sqlerrm<>'Verified applicant required' then raise; end if; end; end $$;`);
+  console.log('PASS: offline isolation, historical submission, verified pending approval, duplicate, audit and account restrictions.');
+} catch (error) { console.error(error.message); process.exitCode=1; }
+finally { if (container && /^[a-f0-9]{64}$/.test(container)) { try { run(['stop','-t','1',container]); } catch (error) { console.error(error.message); process.exitCode=1; } } }

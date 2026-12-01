@@ -12,6 +12,7 @@ type Submission = { id: string; user_id: string; transaction_reference: string; 
 type SampleStatus = { submission_id: string; documents_ready: boolean };
 type ActualIssuance = { submission_id: string; document_type: "agreement" | "receipt"; status: "pending_issuance" | "generating" | "available" | "generation_failed"; document_id: string | null };
 type Document = { id: string; title: string; document_type: string; investor_id: string };
+type PendingFinal = { documentId: string; submissionId: string; documentType: "agreement" | "receipt"; signedAgreementEvidence: boolean };
 const money = (n: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(n / 100);
 const minor = (value: FormDataEntryValue | null) => {
   if (typeof value !== "string" || !/^\d{1,10}(?:\.\d{1,2})?$/.test(value)) return null;
@@ -28,15 +29,16 @@ export default function OfflineAdminRecords({ profiles, mode }: { profiles: Prof
   const [sampleStatuses, setSampleStatuses] = useState<SampleStatus[]>([]);
   const [actualIssuance, setActualIssuance] = useState<ActualIssuance[]>([]);
   const [documents, setDocuments] = useState<Document[]>([]);
+  const [pendingFinal, setPendingFinal] = useState<PendingFinal | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
   const refresh = useCallback(async () => {
-    const response = await fetch(mode === "records" ? "/api/admin/investment/offline-records" : "/api/investment/offline-documents", { cache: "no-store" });
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || "Could not load offline records.");
+    const [response,recordResponse] = await Promise.all([fetch(mode === "records" ? "/api/admin/investment/offline-records" : "/api/investment/offline-documents", { cache: "no-store" }), mode === "documents" ? fetch("/api/admin/investment/offline-records", {cache:"no-store"}) : Promise.resolve(null)]);
+    const payload = await response.json(); const recordPayload=recordResponse ? await recordResponse.json() : null;
+    if (!response.ok || (recordResponse && !recordResponse.ok)) throw new Error(payload.error || recordPayload?.error || "Could not load offline records.");
     if (mode === "records") { setInvestments(payload.investments || []); setEvents(payload.events || []); setRequests(payload.requests || []); setSubmissions(payload.submissions || []); setSampleStatuses(payload.sampleStatuses || []); setActualIssuance(payload.actualIssuance || []); }
-    else setDocuments(payload.documents || []);
+    else { setDocuments(payload.documents || []); setSubmissions(recordPayload?.submissions || []); }
   }, [mode]);
   useEffect(() => { let active = true; const timer = setTimeout(() => { void refresh().catch(error => { if (active) setMessage(error instanceof Error ? error.message : "Could not load offline records."); }); }, 0); return () => { active = false; clearTimeout(timer); }; }, [refresh]);
   async function send(body: Record<string, unknown>) {
@@ -86,9 +88,10 @@ export default function OfflineAdminRecords({ profiles, mode }: { profiles: Prof
   }
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setMessage(""); const form = event.currentTarget;
-    try { const response = await fetch("/api/admin/investment/offline-documents", { method: "POST", body: new FormData(form) }); const payload = await response.json(); if (!response.ok) throw new Error(payload.error || "Could not upload the document."); form.reset(); await refresh(); setMessage("Document saved privately."); }
+    try { const formData = new FormData(form); const response = await fetch("/api/admin/investment/offline-documents", { method: "POST", body: formData }); const payload = await response.json(); if (!response.ok) throw new Error(payload.error || "Could not upload the document."); const wantsIssue = formData.get("issueFinal") === "true"; const documentType = String(formData.get("documentType")); if (wantsIssue && ["agreement", "receipt"].includes(documentType) && formData.get("submissionId")) setPendingFinal({documentId:payload.id,submissionId:String(formData.get("submissionId")),documentType:documentType as "agreement"|"receipt",signedAgreementEvidence:formData.get("signedAgreementEvidence") === "true"}); form.reset(); await refresh(); setMessage(wantsIssue ? "PDF saved privately. Review and issue it below." : "Document saved privately."); }
     catch (error) { setMessage(error instanceof Error ? error.message : "Could not upload the document."); } finally { setBusy(false); }
   }
+  async function finalize() { if(!pendingFinal) return; setBusy(true); setMessage(""); try { const response=await fetch("/api/admin/investment/offline-documents/finalize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pendingFinal)}); const payload=await response.json(); if(!response.ok) throw new Error(payload.error||"Could not issue final document."); setPendingFinal(null); setMessage("Final document issued and audit recorded."); await refresh(); } catch(error){setMessage(error instanceof Error?error.message:"Could not issue final document.");} finally {setBusy(false);} }
   const name = (id: string) => profiles.find(p => p.user_id === id)?.full_name || "Investor";
   return <>{mode === "records" && <PendingApplications/>}<section className={styles.panel}>
     <div className={styles.panelTitle}><div><h2>{mode === "records" ? "Offline records" : "Offline documents"}</h2><p>{mode === "records" ? "Record independently verified transactions that already occurred. No funds are collected or transferred." : "Upload approved agreements and receipts for the selected investor."}</p></div></div>
@@ -117,11 +120,15 @@ export default function OfflineAdminRecords({ profiles, mode }: { profiles: Prof
       <h3>Confirmed activity</h3><div className={styles.listPanel}>{events.map(e => <div className={styles.adminRow} key={e.id}><b>{investments.find(i => i.id === e.investment_id)?.is_synthetic ? "Sample · " : ""}{e.kind === "confirmed_profit" ? "Confirmed profit" : "Offline settlement"} · {money(e.amount_minor)}</b><span>{investments.find(i => i.id === e.investment_id)?.reference || "Investment"} · {e.event_date}</span></div>)}</div>
       <h3>Investor requests</h3><div className={styles.listPanel}>{requests.map(r => <div className={styles.adminRow} key={r.id}><div><b>{r.kind} · {money(r.amount_minor)}</b><span>{name(r.user_id)} · {r.status}</span></div>{r.status === "requested" && <><button className={styles.secondaryButton} disabled={busy} onClick={() => void send({ kind: "request_review", requestId: r.id, decision: "approved", note: "Reviewed offline; no transfer performed." })}>Approve</button><button className={styles.textButton} disabled={busy} onClick={() => void send({ kind: "request_review", requestId: r.id, decision: "rejected", note: "Reviewed and rejected." })}>Reject</button></>}</div>)}</div>
     </> : <><form onSubmit={upload} className={styles.loginForm}>
+      <h3>Review and issue document</h3><p>Upload the reviewed PDF privately, then explicitly issue it against a verified payment record. An agreement is only issued when this upload is the signed agreement evidence.</p>
+      <label className={styles.label}>Verified payment record<select className={styles.loginInput} name="submissionId"><option value="">Manual upload only</option>{submissions.filter(s=>s.status==="approved"&&!s.is_synthetic).map(s=><option key={s.id} value={s.id}>{name(s.user_id)} · {s.transaction_reference} · {money(s.amount_minor)}</option>)}</select></label>
       <label className={styles.label}>Investor<select className={styles.loginInput} name="investorId" required defaultValue=""><option value="" disabled>Select investor</option>{profiles.map(p => <option key={p.user_id} value={p.user_id}>{p.full_name} · {p.investor_reference}</option>)}</select></label>
       <label className={styles.label}>Title<input className={styles.loginInput} name="title" maxLength={120} required/></label>
       <label className={styles.label}>Type<select className={styles.loginInput} name="documentType"><option value="agreement">Agreement</option><option value="receipt">Receipt</option><option value="other">Other</option></select></label>
-      <label className={styles.label}>Approved PDF (maximum 4 MiB)<input className={styles.loginInput} name="file" type="file" accept="application/pdf" required/></label>
+      <label className={styles.checkLine}><input type="checkbox" name="issueFinal" value="true"/>Issue this approved PDF as the final document after review</label>
+      <label className={styles.checkLine}><input type="checkbox" name="signedAgreementEvidence" value="true"/>This PDF is the signed agreement evidence (required to issue an agreement)</label>
+      <label className={styles.label}>Reviewed PDF (maximum 4 MiB)<input className={styles.loginInput} name="file" type="file" accept="application/pdf" required/></label>
       <button className={styles.secondaryButton} disabled={busy}>Upload privately</button>
-    </form><div className={styles.listPanel}>{documents.map(d => <div key={d.id} className={styles.adminRow}><div><b>{d.title}</b><span>{name(d.investor_id)} · {d.document_type}</span></div><a href={`/api/investment/offline-documents/${encodeURIComponent(d.id)}`} className={styles.secondaryButton}>Download</a></div>)}</div></>}
+    </form>{pendingFinal && <section className={styles.panel}><h3>Ready to issue</h3><p>{pendingFinal.documentType === "agreement" ? pendingFinal.signedAgreementEvidence ? "The reviewed signed agreement PDF is ready to be issued. Issuing preserves it as evidence; it is not labelled executed." : "An agreement needs its signed PDF evidence before it can be issued." : "Review the private receipt upload, then issue its final version. This action records an immutable audit entry."}</p><button className={styles.secondaryButton} disabled={busy || (pendingFinal.documentType === "agreement" && !pendingFinal.signedAgreementEvidence)} onClick={()=>void finalize()}>Issue final document</button><button className={styles.textButton} disabled={busy} onClick={()=>setPendingFinal(null)}>Keep as private upload</button></section>}<div className={styles.listPanel}>{documents.map(d => <div key={d.id} className={styles.adminRow}><div><b>{d.title}</b><span>{name(d.investor_id)} · {d.document_type}</span></div><a href={`/api/investment/offline-documents/${encodeURIComponent(d.id)}`} className={styles.secondaryButton}>Download</a></div>)}</div></>}
   </section></>;
 }

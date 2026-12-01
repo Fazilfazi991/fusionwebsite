@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createInvestorServerClient } from "@/lib/supabase/investor-server";
 import { offlineCommand, validWrite } from "@/lib/investment/offline-records";
 import { generateOfflineSamples } from "@/lib/investment/generate-offline-samples";
+import { generateOfflineDocumentDrafts } from "@/lib/investment/generate-offline-document-drafts";
 
 const headers = { "Cache-Control": "private, no-store" };
 async function adminClient() {
@@ -13,17 +14,18 @@ export async function GET() {
   try {
     const client = await adminClient();
     if (!client) return NextResponse.json({ error: "Administrator access required." }, { status: 403, headers });
-    const [investments, events, requests, submissions, sampleStatuses] = await Promise.all([
+    const [investments, events, requests, submissions, sampleStatuses, actualIssuance] = await Promise.all([
       client.from("offline_investments").select("id,reference,investor_id,principal_minor,start_date,maturity_date").order("created_at",{ascending:false}),
       client.from("offline_investment_events").select("id,investment_id,kind,amount_minor,event_date").order("created_at",{ascending:false}),
       client.from("offline_investment_requests").select("id,investment_id,user_id,kind,amount_minor,status,created_at").order("created_at",{ascending:false}),
       client.from("offline_historical_submissions").select("id,user_id,transaction_reference,amount_minor,transaction_date,status,investment_id,created_at").order("created_at",{ascending:false}),
       client.rpc("list_offline_sample_status"),
+      client.from("offline_actual_document_issuance").select("submission_id,document_type,status,document_id").order("created_at",{ascending:false}),
     ]);
-    if (investments.error || events.error || requests.error || submissions.error || sampleStatuses.error) return NextResponse.json({ error: "Offline records unavailable." }, { status: 503, headers });
+    if (investments.error || events.error || requests.error || submissions.error || sampleStatuses.error || actualIssuance.error) return NextResponse.json({ error: "Offline records unavailable." }, { status: 503, headers });
     const sampleSubmissionIds = new Set((sampleStatuses.data || []).map((item: { submission_id: string }) => item.submission_id));
     const sampleInvestmentIds = new Set((submissions.data || []).filter(item => sampleSubmissionIds.has(item.id) && item.investment_id).map(item => item.investment_id));
-    return NextResponse.json({ investments: (investments.data || []).map(item => ({ ...item, is_synthetic: sampleInvestmentIds.has(item.id) })), events: events.data || [], requests: requests.data || [], submissions: (submissions.data || []).map(item => ({ ...item, is_synthetic: sampleSubmissionIds.has(item.id) })), sampleStatuses: sampleStatuses.data || [] }, { headers });
+    return NextResponse.json({ investments: (investments.data || []).map(item => ({ ...item, is_synthetic: sampleInvestmentIds.has(item.id) })), events: events.data || [], requests: requests.data || [], submissions: (submissions.data || []).map(item => ({ ...item, is_synthetic: sampleSubmissionIds.has(item.id) })), sampleStatuses: sampleStatuses.data || [], actualIssuance: actualIssuance.data || [] }, { headers });
   } catch { return NextResponse.json({ error: "Offline records unavailable." }, { status: 503, headers }); }
 }
 export async function POST(request: Request) {
@@ -47,6 +49,10 @@ export async function POST(request: Request) {
     if (result.error) return NextResponse.json({ error: "Could not save the record. Check the details and reference." }, { status: 409, headers });
     if (data.kind === "submission_review" && data.synthetic) {
       try { await generateOfflineSamples(client, data.submissionId); return NextResponse.json({ id: result.data, documentsReady: true }, { headers }); }
+      catch { return NextResponse.json({ id: result.data, documentsReady: false }, { headers }); }
+    }
+    if (data.kind === "submission_review" && data.decision === "approved") {
+      try { await generateOfflineDocumentDrafts(client, data.submissionId); return NextResponse.json({ id: result.data, documentsReady: true, draft: true }, { headers }); }
       catch { return NextResponse.json({ id: result.data, documentsReady: false }, { headers }); }
     }
     return NextResponse.json({ id: result.data }, { headers });

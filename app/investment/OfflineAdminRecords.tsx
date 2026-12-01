@@ -10,6 +10,7 @@ type Event = { id: string; investment_id: string; kind: string; amount_minor: nu
 type Request = { id: string; investment_id: string; user_id: string; kind: string; amount_minor: number; status: string; created_at: string };
 type Submission = { id: string; user_id: string; transaction_reference: string; amount_minor: number; transaction_date: string; status: string; is_synthetic: boolean };
 type SampleStatus = { submission_id: string; documents_ready: boolean };
+type ActualIssuance = { submission_id: string; document_type: "agreement" | "receipt"; status: "pending_issuance" | "generating" | "available" | "generation_failed"; document_id: string | null };
 type Document = { id: string; title: string; document_type: string; investor_id: string };
 const money = (n: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(n / 100);
 const minor = (value: FormDataEntryValue | null) => {
@@ -25,6 +26,7 @@ export default function OfflineAdminRecords({ profiles, mode }: { profiles: Prof
   const [requests, setRequests] = useState<Request[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [sampleStatuses, setSampleStatuses] = useState<SampleStatus[]>([]);
+  const [actualIssuance, setActualIssuance] = useState<ActualIssuance[]>([]);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -33,7 +35,7 @@ export default function OfflineAdminRecords({ profiles, mode }: { profiles: Prof
     const response = await fetch(mode === "records" ? "/api/admin/investment/offline-records" : "/api/investment/offline-documents", { cache: "no-store" });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "Could not load offline records.");
-    if (mode === "records") { setInvestments(payload.investments || []); setEvents(payload.events || []); setRequests(payload.requests || []); setSubmissions(payload.submissions || []); setSampleStatuses(payload.sampleStatuses || []); }
+    if (mode === "records") { setInvestments(payload.investments || []); setEvents(payload.events || []); setRequests(payload.requests || []); setSubmissions(payload.submissions || []); setSampleStatuses(payload.sampleStatuses || []); setActualIssuance(payload.actualIssuance || []); }
     else setDocuments(payload.documents || []);
   }, [mode]);
   useEffect(() => { let active = true; const timer = setTimeout(() => { void refresh().catch(error => { if (active) setMessage(error instanceof Error ? error.message : "Could not load offline records."); }); }, 0); return () => { active = false; clearTimeout(timer); }; }, [refresh]);
@@ -72,6 +74,16 @@ export default function OfflineAdminRecords({ profiles, mode }: { profiles: Prof
     } catch (error) { setMessage(error instanceof Error ? error.message : "Could not generate sample documents."); }
     finally { setBusy(false); }
   }
+  async function generateDraft(submissionId: string, documentType: "agreement" | "receipt") {
+    setBusy(true); setMessage("");
+    try {
+      const response = await fetch("/api/admin/investment/offline-documents/issuance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ submissionId, documentType }) });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Could not issue document drafts.");
+      await refresh(); setMessage("Private draft agreement and receipt generated. Upload an approved final PDF when available.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not issue document drafts."); }
+    finally { setBusy(false); }
+  }
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setMessage(""); const form = event.currentTarget;
     try { const response = await fetch("/api/admin/investment/offline-documents", { method: "POST", body: new FormData(form) }); const payload = await response.json(); if (!response.ok) throw new Error(payload.error || "Could not upload the document."); form.reset(); await refresh(); setMessage("Document saved privately."); }
@@ -100,7 +112,8 @@ export default function OfflineAdminRecords({ profiles, mode }: { profiles: Prof
         <button className={styles.secondaryButton} disabled={busy || !investments.some(i => i.is_synthetic === false)}>Save record</button>
       </form></details>
       <h3>Offline submissions</h3><div className={styles.listPanel}>{submissions.map(item => <div className={styles.adminRow} key={item.id}><div><b>{name(item.user_id)} · {money(item.amount_minor)}</b><span>{item.transaction_reference} · {item.transaction_date} · {item.status}{item.is_synthetic ? " · SAMPLE ONLY" : ""}</span></div>{item.status === "submitted" && <form onSubmit={reviewSubmission} className={styles.loginForm}><input type="hidden" name="submissionId" value={item.id}/><label className={styles.label}>Independent verification reference<input className={styles.loginInput} name="evidenceReference" maxLength={200} required/></label><label className={styles.label}>Decision<select className={styles.loginInput} name="decision"><option value="approved">Approve</option><option value="rejected">Reject</option></select></label><label><input type="checkbox" name="synthetic"/> Fictional test transaction only — generate sample documents on approval</label><button className={styles.secondaryButton} disabled={busy}>Save review</button></form>}{sampleStatuses.filter(sample => sample.submission_id === item.id).map(sample => <div key={sample.submission_id}><span>{sample.documents_ready ? "Sample documents ready" : "Sample documents pending"}</span>{!sample.documents_ready && <button className={styles.secondaryButton} disabled={busy} onClick={() => void retrySample(item.id)}>Retry sample documents</button>}</div>)}</div>)}{!submissions.length && <p className={styles.empty}>No offline submissions yet.</p>}</div>
-      <h3>Offline investments</h3><div className={styles.listPanel}>{investments.filter(i => i.is_synthetic === false).map(i => <div className={styles.adminRow} key={i.id}><div><b>{i.reference} · {name(i.investor_id)}</b><span>{money(i.principal_minor)} · Paid {i.start_date} · Matures {i.maturity_date} · {events.some(e => e.investment_id === i.id && e.kind === "offline_settlement") ? "Offline settlement recorded" : "No settlement recorded"}</span></div></div>)}{!investments.some(i => i.is_synthetic === false) && <p className={styles.empty}>No offline records yet.</p>}</div>{investments.some(i => i.is_synthetic === true) && <><h3>Sample investments — not real funds</h3><div className={styles.listPanel}>{investments.filter(i => i.is_synthetic === true).map(i => <div className={styles.adminRow} key={i.id}><div><b>{i.reference} · {name(i.investor_id)}</b><span>Sample only · {money(i.principal_minor)} · {i.start_date} to {i.maturity_date}</span></div></div>)}</div></>}
+      <h3>Offline investments</h3><div className={styles.listPanel}>{investments.filter(i => i.is_synthetic === false).map(i => <div className={styles.adminRow} key={i.id}><div><b>{i.reference} · {name(i.investor_id)}</b><span>{money(i.principal_minor)} · Paid {i.start_date} · Matures {i.maturity_date} · {events.some(e => e.investment_id === i.id && e.kind === "offline_settlement") ? "Offline settlement recorded" : "No settlement recorded"}</span></div></div>)}{!investments.some(i => i.is_synthetic === false) && <p className={styles.empty}>No offline records yet.</p>}</div>
+      {actualIssuance.length > 0 && <><h3>Document issuance</h3><div className={styles.listPanel}>{actualIssuance.map(item => <div className={styles.adminRow} key={`${item.submission_id}-${item.document_type}`}><div><b>{item.document_type === "agreement" ? "Agreement" : "Receipt"} · {item.status.replaceAll("_", " ")}</b><span>{item.document_id ? "Private draft available" : "Generates a private, non-executed draft from verified record details."}</span></div>{!item.document_id && <button className={styles.secondaryButton} disabled={busy || item.status === "generating"} onClick={() => void generateDraft(item.submission_id, item.document_type)}>{item.status === "generation_failed" ? "Retry draft" : "Generate drafts"}</button>}</div>)}</div></>}{investments.some(i => i.is_synthetic === true) && <><h3>Sample investments — not real funds</h3><div className={styles.listPanel}>{investments.filter(i => i.is_synthetic === true).map(i => <div className={styles.adminRow} key={i.id}><div><b>{i.reference} · {name(i.investor_id)}</b><span>Sample only · {money(i.principal_minor)} · {i.start_date} to {i.maturity_date}</span></div></div>)}</div></>}
       <h3>Confirmed activity</h3><div className={styles.listPanel}>{events.map(e => <div className={styles.adminRow} key={e.id}><b>{investments.find(i => i.id === e.investment_id)?.is_synthetic ? "Sample · " : ""}{e.kind === "confirmed_profit" ? "Confirmed profit" : "Offline settlement"} · {money(e.amount_minor)}</b><span>{investments.find(i => i.id === e.investment_id)?.reference || "Investment"} · {e.event_date}</span></div>)}</div>
       <h3>Investor requests</h3><div className={styles.listPanel}>{requests.map(r => <div className={styles.adminRow} key={r.id}><div><b>{r.kind} · {money(r.amount_minor)}</b><span>{name(r.user_id)} · {r.status}</span></div>{r.status === "requested" && <><button className={styles.secondaryButton} disabled={busy} onClick={() => void send({ kind: "request_review", requestId: r.id, decision: "approved", note: "Reviewed offline; no transfer performed." })}>Approve</button><button className={styles.textButton} disabled={busy} onClick={() => void send({ kind: "request_review", requestId: r.id, decision: "rejected", note: "Reviewed and rejected." })}>Reject</button></>}</div>)}</div>
     </> : <><form onSubmit={upload} className={styles.loginForm}>

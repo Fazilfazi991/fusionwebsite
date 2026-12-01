@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createInvestorServerClient } from "@/lib/supabase/investor-server";
+import { generateOfflineDocumentDrafts } from "@/lib/investment/generate-offline-document-drafts";
 
 const headers={"Cache-Control":"private, no-store","X-Robots-Tag":"noindex, nofollow"};
 
@@ -11,8 +12,7 @@ export async function POST(request:Request){
     if(authError||!user||user.app_metadata?.investment_role!=="admin") return NextResponse.json({error:"Administrator access required."},{status:403,headers});
     const body=await request.json();
     if(!/^[0-9a-f-]{36}$/i.test(body.submissionId||"")||!["agreement","receipt"].includes(body.documentType)) return NextResponse.json({error:"Invalid document issuance request."},{status:400,headers});
-    const {error}=await session.rpc("retry_actual_offline_document_issuance",{p_submission:body.submissionId,p_type:body.documentType});
-    if(error) return NextResponse.json({error:"Document issuance is not retryable."},{status:409,headers});
-    return NextResponse.json({status:"pending_issuance"},{headers});
+    await generateOfflineDocumentDrafts(session,body.submissionId);
+    return NextResponse.json({status:"available",draft:true},{headers});
   } catch { return NextResponse.json({error:"Document issuance retry is unavailable."},{status:503,headers}); }
 }

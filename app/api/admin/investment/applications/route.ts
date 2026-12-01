@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createInvestorAdminClient, createInvestorServerClient } from '@/lib/supabase/investor-server';
 import { generateOfflineSamples } from '@/lib/investment/generate-offline-samples';
+import { generateOfflineDocumentDrafts } from '@/lib/investment/generate-offline-document-drafts';
 // Claims last 120 seconds; Vercel terminates this request before a retry lease.
 export const maxDuration = 60;
 const headers={'Cache-Control':'private, no-store'};
@@ -34,7 +35,11 @@ export async function POST(request:Request){
   }
   const completed=await client.rpc('finish_offline_application',{p_id:body.id,p_claim:claim});if(completed.error)throw completed.error;
   let documentsReady=false;
-  if(body.synthetic===true){try{await generateOfflineSamples(client,completed.data);documentsReady=true;}catch{/* Existing admin document retry remains available. */}}
+  try {
+    if(body.synthetic===true) await generateOfflineSamples(client,completed.data);
+    else await generateOfflineDocumentDrafts(client,completed.data);
+    documentsReady=true;
+  } catch {/* Approval remains valid; the administrator can retry issuance or upload an approved final PDF. */}
   // One-time response only: never persist or log the temporary password.
   return NextResponse.json({status:'approved',credentials:{email:application.email,temporaryPassword:password},documentsReady},{headers});
  }catch{return NextResponse.json({error:'Approval could not finish. Retry after two minutes; existing records are preserved.'},{status:503,headers});}

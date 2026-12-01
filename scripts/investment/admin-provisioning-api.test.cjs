@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),Module=require('node:module'),ts=require('typescript');
 let session,admin,generated=0;const original=Module._load;
-Module._load=function(request,parent,isMain){if(request==='@/lib/supabase/investor-server')return {createInvestorServerClient:async()=>session,createInvestorAdminClient:()=>admin};if(request==='@/lib/investment/generate-offline-samples')return {generateOfflineSamples:async()=>{generated++}};return original.call(this,request,parent,isMain)};
+Module._load=function(request,parent,isMain){if(request==='@/lib/supabase/investor-server')return {createInvestorServerClient:async()=>session,createInvestorAdminClient:()=>admin};if(request==='@/lib/investment/generate-offline-samples')return {generateOfflineSamples:async()=>{generated++}};if(request==='@/lib/investment/generate-offline-document-drafts')return {generateOfflineDocumentDrafts:async()=>{generated++}};return original.call(this,request,parent,isMain)};
 require.extensions['.ts']=(mod,file)=>mod._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,file);
 const approve=require('../../app/api/admin/investment/applications/route.ts').POST,change=require('../../app/api/investment/first-password/route.ts').POST;
 const id='11111111-1111-4111-8111-111111111111',uid='22222222-2222-4222-8222-222222222222';

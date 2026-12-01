@@ -108,3 +108,44 @@ export async function renderOfflineReceiptDraft(source: OfflineDocumentDraftSour
   pdf.setTitle("Draft payment record - not an official receipt");
   return pdf.save();
 }
+
+/**
+ * Renders an administrator-approved final payment receipt from the supplied
+ * receipt artwork. This deliberately does not affect agreement generation.
+ */
+export async function renderFinalOfflineReceipt(source: OfflineDocumentDraftSource, documentId: string): Promise<Uint8Array> {
+  assertSource(source);
+  const pdf = await PDFDocument.load(await readVerifiedTemplate("receipt-sandbox-v2"), { updateMetadata: false });
+  if (pdf.getPageCount() !== 1) throw new Error("Invalid receipt template");
+  const page = pdf.getPage(0);
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const ink = rgb(0.08, 0.15, 0.27);
+  // Cover only template sample labels; no watermark is introduced in final output.
+  page.drawRectangle({ x: 44, y: 84, width: 414, height: 700, color: rgb(1, 1, 1) });
+  page.drawText(COMPANY_NAME, { x: 48, y: 752, size: 16, font: bold, color: ink });
+  page.drawText(COMPANY_LOCATION, { x: 48, y: 731, size: 9, font: regular, color: ink });
+  page.drawText("PAYMENT RECEIPT", { x: 48, y: 704, size: 12, font: regular, color: ink });
+  page.drawRectangle({ x: 48, y: 610, width: 365, height: 67, color: rgb(0.94, 0.96, 0.99), borderColor: rgb(0.78, 0.83, 0.9), borderWidth: 0.6 });
+  page.drawText("AMOUNT RECEIVED", { x: 63, y: 654, size: 8.5, font: regular, color: ink });
+  page.drawText(amount(source.principal_minor), { x: 63, y: 627, size: 18, font: bold, color: ink });
+  const receiptReference = `FVG-RCP-${documentId.slice(0, 8).toUpperCase()}`;
+  const fields: Array<[string, string]> = [
+    ["Receipt reference", receiptReference], ["Investor", source.full_name], ["Payment date", source.payment_date],
+    ["UTR / transaction reference", source.transaction_reference], ["Investment reference", source.reference], ["Investment period", `${source.start_date} to ${source.maturity_date}`],
+  ];
+  let y = 566;
+  for (const [label, value] of fields) {
+    if (regular.widthOfTextAtSize(value, 8.6) > 235) throw new Error("Receipt field exceeds template space");
+    page.drawText(label, { x: 48, y, size: 8.6, font: regular, color: ink });
+    page.drawText(value, { x: 205, y, size: 8.6, font: regular, color: ink });
+    page.drawLine({ start: { x: 202, y: y - 5 }, end: { x: 413, y: y - 5 }, thickness: 0.45, color: rgb(0.78, 0.83, 0.9) });
+    y -= 35;
+  }
+  page.drawLine({ start: { x: 48, y: 330 }, end: { x: 413, y: 330 }, thickness: 0.45, color: rgb(0.78, 0.83, 0.9) });
+  page.drawText("This receipt records an independently verified offline payment. It does not confirm profit, settlement, or any unapproved contractual term.", { x: 48, y: 300, size: 7.2, font: regular, color: ink, maxWidth: 365 });
+  page.drawText(`Authorized signatory: ${COMPANY_SIGNATORY}`, { x: 48, y: 246, size: 8, font: regular, color: ink });
+  pdf.setTitle("Payment Receipt");
+  pdf.setSubject(receiptReference);
+  return pdf.save();
+}

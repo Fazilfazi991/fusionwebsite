@@ -1,0 +1,1 @@
+export const receiptTemplateSha256 = "9d52a35f33862f3609c2ba615fc4313ffda558a763ce7aab9a3a43958e66326f";

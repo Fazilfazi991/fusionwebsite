@@ -23,13 +23,14 @@ export async function GET() {
       client.rpc("list_offline_sample_status"),
       client.from("offline_actual_document_issuance").select("submission_id,document_type,status,document_id").order("created_at",{ascending:false}),
       client.rpc("final_receipt_template_approved"),
-      client.from("offline_document_finalizations").select("submission_id,document_type"),
+      client.from("offline_document_finalizations").select("submission_id,document_type,document_id"),
     ]);
     if (investments.error || events.error || requests.error || submissions.error || sampleStatuses.error || actualIssuance.error || receiptTemplate.error || finalizations.error) return NextResponse.json({ error: "Offline records unavailable." }, { status: 503, headers });
     const sampleSubmissionIds = new Set((sampleStatuses.data || []).map((item: { submission_id: string }) => item.submission_id));
     const sampleInvestmentIds = new Set((submissions.data || []).filter(item => sampleSubmissionIds.has(item.id) && item.investment_id).map(item => item.investment_id));
-    const finalReceiptSubmissionIds = (finalizations.data || []).filter(item => item.document_type === "receipt").map(item => item.submission_id);
-    return NextResponse.json({ investments: (investments.data || []).map(item => ({ ...item, is_synthetic: sampleInvestmentIds.has(item.id) })), events: events.data || [], requests: requests.data || [], submissions: (submissions.data || []).map(item => ({ ...item, is_synthetic: sampleSubmissionIds.has(item.id) })), sampleStatuses: sampleStatuses.data || [], actualIssuance: actualIssuance.data || [], finalReceiptTemplateApproved: receiptTemplate.data === true, finalReceiptSubmissionIds }, { headers });
+    const finalReceiptDocuments = (finalizations.data || []).filter(item => item.document_type === "receipt").map(item => ({ submissionId: item.submission_id, documentId: item.document_id }));
+    const finalReceiptSubmissionIds = finalReceiptDocuments.map(item => item.submissionId);
+    return NextResponse.json({ investments: (investments.data || []).map(item => ({ ...item, is_synthetic: sampleInvestmentIds.has(item.id) })), events: events.data || [], requests: requests.data || [], submissions: (submissions.data || []).map(item => ({ ...item, is_synthetic: sampleSubmissionIds.has(item.id) })), sampleStatuses: sampleStatuses.data || [], actualIssuance: actualIssuance.data || [], finalReceiptTemplateApproved: receiptTemplate.data === true, finalReceiptSubmissionIds, finalReceiptDocuments }, { headers });
   } catch { return NextResponse.json({ error: "Offline records unavailable." }, { status: 503, headers }); }
 }
 export async function POST(request: Request) {

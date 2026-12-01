@@ -4,8 +4,8 @@ import Link from "next/link";
 import Image from "next/image";
 import styles from "./onboarding.module.css";
 
-type PersonalDetails = { name: string; mobile: string; email: string; address: string; identityType: string; identityLast4: string };
-const emptyDetails: PersonalDetails = { name: "", mobile: "", email: "", address: "", identityType: "PAN", identityLast4: "" };
+type PersonalDetails = { name: string; mobile: string; email: string; address: string; identityType: string; identityNumber: string };
+const emptyDetails: PersonalDetails = { name: "", mobile: "", email: "", address: "", identityType: "PAN", identityNumber: "" };
 const screenshotLimit = 3 * 1024 * 1024;
 export default function PublicApplication() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -56,7 +56,7 @@ export default function PublicApplication() {
         <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} value={details.email} onChange={e=>setDetails({...details,email:e.target.value})} required/></label>
         <label>Address<input name="address" autoComplete="street-address" minLength={5} maxLength={500} value={details.address} onChange={e=>setDetails({...details,address:e.target.value})} required/></label>
         <label>Identification type<select name="identityType" value={details.identityType} onChange={e=>setDetails({...details,identityType:e.target.value})}><option value="PAN">PAN</option><option value="Aadhaar">Aadhaar</option><option value="Passport">Passport</option><option value="Other">Other</option></select></label>
-        <label>Identification — last four characters<input name="identityLast4" minLength={4} maxLength={4} pattern="[A-Za-z0-9]{4}" autoComplete="off" value={details.identityLast4} onChange={e=>setDetails({...details,identityLast4:e.target.value})} required/><small>Do not enter your full identification number.</small></label>
+        <label>Identification number<input name="identityNumber" minLength={4} maxLength={64} autoComplete="off" value={details.identityNumber} onChange={e=>setDetails({...details,identityNumber:e.target.value})} required/><small>Stored securely for administrator verification. Routine records display only the final four characters.</small></label>
         <button>Continue</button>
       </form> : <form onSubmit={submit}>
         <label>Investment amount (INR)<input name="amount" type="number" min="1000" max="999999999.99" step="0.01" inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} required/></label>

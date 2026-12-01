@@ -3,9 +3,10 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import sharp from 'sharp';
 import { createInvestorAdminClient } from '@/lib/supabase/investor-server';
+import { encryptIdentity, normalizeIdentity } from '@/lib/investment/identity-encryption';
 const headers = { 'Cache-Control': 'private, no-store' };
 const maxFile = 3 * 1024 * 1024;
-const schema = z.object({name:z.string().trim().min(2).max(120),mobile:z.string().regex(/^\+?[0-9 -]{7,20}$/),email:z.string().trim().email().max(254).transform(s=>s.toLowerCase()),address:z.string().trim().min(5).max(500),identityType:z.enum(['PAN','Aadhaar','Passport','Other']),identityLast4:z.string().regex(/^[A-Za-z0-9]{4}$/),reference:z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9/-]{5,63}$/),amountMinor:z.coerce.number().int().safe().min(100000).max(100000000000)}).strict();
+const schema = z.object({name:z.string().trim().min(2).max(120),mobile:z.string().regex(/^\+?[0-9 -]{7,20}$/),email:z.string().trim().email().max(254).transform(s=>s.toLowerCase()),address:z.string().trim().min(5).max(500),identityType:z.enum(['PAN','Aadhaar','Passport','Other']),identityNumber:z.string().trim().min(4).max(64),reference:z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9/-]{5,63}$/),amountMinor:z.coerce.number().int().safe().min(100000).max(100000000000)}).strict();
 export async function POST(request:Request) {
  try {
   if(request.headers.get('origin')!==new URL(request.url).origin) return NextResponse.json({error:'Invalid request.'},{status:403,headers});
@@ -25,6 +26,9 @@ export async function POST(request:Request) {
   else return NextResponse.json({error:'Invalid request.'},{status:400,headers});
   const parsed=schema.safeParse(fields);if(!parsed.success)return NextResponse.json({error:'Review your details, amount and transaction reference.'},{status:400,headers});
   const b=parsed.data;
+  let identity:{normalized:string;last4:string};
+  try { identity=normalizeIdentity(b.identityType,b.identityNumber); } catch { return NextResponse.json({error:'Enter a valid identification number for the selected type.'},{status:400,headers}); }
+  const identityEncrypted=encryptIdentity(identity.normalized);
   const emailLimit=await admin.rpc('consume_investor_registration_limit',{p_buckets:[`email:${hash(b.email)}`]});
   if(emailLimit.error)throw emailLimit.error;
   if(!emailLimit.data)return NextResponse.json({error:'Too many attempts. Please try again later.'},{status:429,headers:{...headers,'Retry-After':'900'}});
@@ -36,7 +40,7 @@ export async function POST(request:Request) {
    screenshotPath=`application-evidence/${randomUUID()}.png`;
    const upload=await admin.storage.from('investor-private').upload(screenshotPath,clean,{contentType:'image/png',upsert:false});if(upload.error)throw upload.error;
   }
-  const {error}=await admin.from('offline_applications').insert({name:b.name,mobile:b.mobile,email:b.email,address:b.address,identity_type:b.identityType,identity_last4:b.identityLast4,reference:b.reference,amount_minor:b.amountMinor,screenshot_path:screenshotPath});
+  const {error}=await admin.from('offline_applications').insert({name:b.name,mobile:b.mobile,email:b.email,address:b.address,identity_type:b.identityType,identity_last4:identity.last4,identity_encrypted:identityEncrypted,reference:b.reference,amount_minor:b.amountMinor,screenshot_path:screenshotPath});
   if(error){if(screenshotPath)await admin.storage.from('investor-private').remove([screenshotPath]);if(error.code!=='23505')throw error;}
   return NextResponse.json({status:'pending_verification'},{status:202,headers});
  }catch{return NextResponse.json({error:'Application submission is unavailable. Please try again.'},{status:503,headers});}

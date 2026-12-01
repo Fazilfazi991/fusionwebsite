@@ -22,6 +22,9 @@ export async function POST(request: Request) {
     const investorId = String(form.get("investorId") || "");
     const title = String(form.get("title") || "").trim();
     const documentType = String(form.get("documentType") || "");
+    const submissionId = String(form.get("submissionId") || "");
+    const issueFinal = String(form.get("issueFinal") || "") === "true";
+    const agreementAcceptedAt = String(form.get("agreementAcceptedAt") || "");
     const file = form.get("file");
     if (!uuid.test(investorId) || !title || title.length > 120 || !["agreement", "receipt", "other"].includes(documentType) || !(file instanceof File) || file.type !== "application/pdf" || file.size < 5 || file.size > maxBytes) return NextResponse.json({ error: "Provide an investor, title, document type and PDF up to 4 MB." }, { status: 400, headers });
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -39,6 +42,11 @@ export async function POST(request: Request) {
     // may have committed despite a lost response, so deleting here could destroy
     // a document that was successfully registered.
     if (recordError) return NextResponse.json({ error: "Could not confirm document registration. Contact the administrator before retrying." }, { status: 409, headers });
+    if (issueFinal) {
+      if (!uuid.test(submissionId) || !["agreement", "receipt"].includes(documentType)) return NextResponse.json({ error: "A verified record and final agreement or receipt type are required." }, { status: 400, headers });
+      const { error: finalError } = await session.rpc("issue_final_offline_document", { p_submission: submissionId, p_type: documentType, p_document: id, p_agreement_accepted_at: documentType === "agreement" ? agreementAcceptedAt || null : null });
+      if (finalError) return NextResponse.json({ error: "Private PDF saved, but final issuance requires administrator review and agreement acceptance where applicable." }, { status: 409, headers });
+    }
     return NextResponse.json({ id }, { status: 201, headers });
   } catch { return NextResponse.json({ error: "Document upload is unavailable." }, { status: 503, headers }); }
 }

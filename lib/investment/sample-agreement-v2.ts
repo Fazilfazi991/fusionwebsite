@@ -2,9 +2,10 @@ import "server-only";
 import { degrees, PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { readVerifiedTemplate } from "./template-assets";
 import { moveWatermarkBehindContent } from "./watermark";
+import { COMPANY_NAME, LEGACY_SAMPLE_COMPANY_NAME } from "./company-profile";
 
 export type MinimalSandboxAgreementData = {
-  agreementReference: string; companyName: string; companyAddress?: string | null;
+  agreementReference: string; companyName: string; companyAddress?: string | null; authorizedSignatory?: string;
   investorName: string; address: string; mobile: string; email: string;
   identityType: "PAN" | "Aadhaar" | null; maskedIdentity: string | null;
   amountMinor: number; paymentReference: string; paymentDate: string; maturityDate: string;
@@ -17,7 +18,7 @@ export async function renderMinimalSandboxAgreement(data: MinimalSandboxAgreemen
   const masked = data.maskedIdentity?.replaceAll("•", "*") || "";
   const fields = [data.agreementReference, data.companyName, data.investorName, data.address, data.mobile, data.email, data.paymentReference, data.capitalSettlementTerms];
   if (fields.some(value => !value?.trim() || /[^\x20-\x7e]/.test(value)) || (data.companyAddress && /[^\x20-\x7e]/.test(data.companyAddress)) ||
-      data.companyName.trim().toLowerCase() !== "fusion ventures fz llc" ||
+      ![COMPANY_NAME.toLowerCase(), LEGACY_SAMPLE_COMPANY_NAME.toLowerCase()].includes(data.companyName.trim().toLowerCase()) || (data.authorizedSignatory && /[^\x20-\x7e]/.test(data.authorizedSignatory)) ||
       !((data.identityType === null && data.maskedIdentity === null) || (data.identityType !== null && ["PAN", "Aadhaar"].includes(data.identityType) && /^TEST-\*+[A-Z0-9]{1,4}$/i.test(masked))) ||
       !dateIsValid(data.paymentDate) || !dateIsValid(data.maturityDate) || Date.parse(`${data.maturityDate}T00:00:00Z`) - Date.parse(`${data.paymentDate}T00:00:00Z`) !== 30 * 86400000 ||
       !Number.isSafeInteger(data.amountMinor) || data.amountMinor <= 0 || !Number.isFinite(data.profitSharePercent) || data.profitSharePercent < 0 || data.profitSharePercent > 100) {
@@ -31,6 +32,11 @@ export async function renderMinimalSandboxAgreement(data: MinimalSandboxAgreemen
   // Keep the watermark below both the template and the personalized content.
   page.drawText("SAMPLE - NOT LEGALLY BINDING", { x: 62, y: 270, size: 25, font: bold, color: rgb(0.7, 0.1, 0.1), opacity: 0.10, rotate: degrees(32) });
   moveWatermarkBehindContent(page);
+  if (data.companyName === COMPANY_NAME) {
+    page.drawRectangle({ x: 47, y: 794, width: 320, height: 21, color: rgb(1, 1, 1) });
+    page.drawText(COMPANY_NAME.toUpperCase(), { x: 48, y: 798, size: 14, font: bold, color: rgb(0.08, 0.15, 0.27) });
+    if (data.authorizedSignatory) page.drawText(`Authorized signatory: ${data.authorizedSignatory}`, { x: 304, y: 220, size: 8, font: regular, color: rgb(0.08, 0.15, 0.27) });
+  }
   const write = (value: string, y: number) => {
     if (regular.widthOfTextAtSize(value, 9) > 360) throw new Error("Agreement field exceeds template space");
     page.drawText(value, { x: 181, y, size: 9, font: regular, color: rgb(0.08, 0.15, 0.27) });

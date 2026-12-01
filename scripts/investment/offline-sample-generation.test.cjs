@@ -39,3 +39,17 @@ test('minimal onboarding without address or identity still generates both sample
  try { await generateOfflineSamples(f.client,id); assert.equal(f.objects.size,2); for(const bytes of f.objects.values()) assert.equal((await PDFDocument.load(bytes)).getPageCount(),1); }
  finally { [source.address,source.identity_type,source.masked_identity]=before; }
 });
+test('current company profile produces stable samples while legacy approvals retain their previous bytes', async () => {
+ const legacy=fixture(); await generateOfflineSamples(legacy.client,id);
+ const previous=[...legacy.objects.values()].map(bytes=>Buffer.from(bytes));
+ source.company_profile='fvg_global';
+ try {
+   const current=fixture(); await generateOfflineSamples(current.client,id);
+   const updated=[...current.objects.values()]; assert.equal(updated.length,2);
+   assert.ok(updated.every((bytes,index)=>!bytes.equals(previous[index])));
+   await generateOfflineSamples(current.client,id);
+   assert.ok([...current.objects.values()].every((bytes,index)=>bytes.equals(updated[index])));
+ } finally { delete source.company_profile; }
+ const after=fixture(); await generateOfflineSamples(after.client,id);
+ assert.ok([...after.objects.values()].every((bytes,index)=>bytes.equals(previous[index])));
+});

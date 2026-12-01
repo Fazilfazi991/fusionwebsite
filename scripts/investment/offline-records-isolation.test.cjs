@@ -200,6 +200,13 @@ try {
     end $$;
     reset role;
     do $$ begin if (select count(*) from public.admin_audit_logs where action='designate_synthetic_offline_approval')<>1 then raise exception 'Synthetic designation audit duplicated or absent'; end if; begin update public.offline_synthetic_approvals set source_snapshot='{}'; raise exception 'Synthetic designation mutable'; exception when raise_exception then if sqlerrm<>'Offline records are immutable' then raise; end if; end; end $$;`);
-  console.log('PASS: offline isolation, 30-day cycles, confirmed events, synthetic designation, audit and account restrictions.');
+  sql(readFileSync(join(__dirname,'../../supabase/migrations/20261201052753_company_profile_samples.sql'),'utf8'));
+  sql(`do $$ begin
+    if (select company_profile from public.offline_synthetic_approvals limit 1) <> 'legacy' then raise exception 'Existing sample profile changed'; end if;
+    if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='offline_synthetic_approvals' and column_name='company_profile' and column_default like '%fvg_global%') then raise exception 'New sample profile missing'; end if;
+  end $$;
+  set role authenticated; select set_config('request.jwt.claim.admin','true',false); select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false);
+  do $$ declare sub uuid; begin select id into sub from public.offline_historical_submissions where transaction_reference='SYNTHETIC01'; if public.get_synthetic_offline_document_source(sub)->>'company_profile'<>'legacy' then raise exception 'Legacy retry profile changed'; end if; end $$;`);
+  console.log('PASS: offline isolation, 30-day cycles, confirmed events, synthetic designation, company profiles, audit and account restrictions.');
 } catch (error) { console.error(error.message); process.exitCode=1; }
 finally { if (container && /^[a-f0-9]{64}$/.test(container)) { try { run(['stop','-t','1',container]); } catch (error) { console.error(error.message); process.exitCode=1; } } }

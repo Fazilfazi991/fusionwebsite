@@ -4,16 +4,16 @@ import { z } from "zod";
 import { createInvestorAdminClient, createInvestorServerClient } from "@/lib/supabase/investor-server";
 import { renderMinimalSandboxAgreement } from "./sample-agreement-v2";
 import { renderMinimalSandboxReceipt } from "./sample-receipt-v2";
+import { COMPANY_NAME, COMPANY_LOCATION, COMPANY_SIGNATORY, LEGACY_SAMPLE_COMPANY_NAME } from "./company-profile";
 
 const sourceSchema = z.object({
   submission_id: z.string().uuid(), investment_id: z.string().uuid(), investor_id: z.string().uuid(),
   full_name: z.string().min(1), email: z.string().email(), mobile: z.string().min(1), address: z.string().nullish(),
   identity_type: z.enum(["PAN", "Aadhaar"]).nullish(), masked_identity: z.string().nullish(),
   reference: z.string().min(1), principal_minor: z.number().int().positive().safe(),
-  start_date: z.string(), maturity_date: z.string()
+  start_date: z.string(), maturity_date: z.string(), company_profile: z.enum(["legacy", "fvg_global"]).optional()
 });
 const jobsSchema = z.object({ agreement: z.string().uuid(), receipt: z.string().uuid() });
-const companyName = "Fusion Ventures FZ LLC";
 const sampleTerms = "Capital settlement is subject to actual project outcomes and applicable agreed terms. No capital or profit payment is guaranteed.";
 
 /** The caller must authenticate an admin. Source and jobs are authorized again by database RPCs. */
@@ -25,11 +25,13 @@ export async function generateOfflineSamples(session: Awaited<ReturnType<typeof 
   const { data: reserved, error: reserveError } = await session.rpc("reserve_offline_sample_documents", { p_submission: submissionId });
   if (reserveError) throw new Error("Sample jobs unavailable");
   const jobs = jobsSchema.parse(reserved);
+  const currentCompany = source.company_profile === "fvg_global";
+  const companyName = currentCompany ? COMPANY_NAME : LEGACY_SAMPLE_COMPANY_NAME;
   const investmentReference = source.reference;
   const common = { companyName, investorName: source.full_name, amountMinor: source.principal_minor, paymentReference: source.reference, paymentDate: source.start_date };
   // Generate both before writing either, so incomplete or unsupported details never yield a partial set.
   const [agreement, receipt] = await Promise.all([
-    renderMinimalSandboxAgreement({ ...common, agreementReference: `SAMPLE-${jobs.agreement.slice(0, 8)}`, companyAddress: null,
+    renderMinimalSandboxAgreement({ ...common, agreementReference: `SAMPLE-${jobs.agreement.slice(0, 8)}`, companyAddress: currentCompany ? COMPANY_LOCATION : null, authorizedSignatory: currentCompany ? COMPANY_SIGNATORY : undefined,
       address: source.address?.trim() || "Not provided", mobile: source.mobile, email: source.email, identityType: source.identity_type ?? null,
       maskedIdentity: source.masked_identity ?? null, maturityDate: source.maturity_date, profitSharePercent: 20, capitalSettlementTerms: sampleTerms }),
     renderMinimalSandboxReceipt({ ...common, receiptReference: `SAMPLE-${jobs.receipt.slice(0, 8)}`, investmentReference })

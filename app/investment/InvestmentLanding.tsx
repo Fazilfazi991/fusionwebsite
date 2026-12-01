@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, MessageCircle, X } from "lucide-react";
 import Onboarding from "./Onboarding";
+import { COMPANY_NAME, COMPANY_LOCATION } from "@/lib/investment/company-profile";
 import s from "./investment-landing.module.css";
 
 type PublicTerms = { minimumAmountMinor: number; periodDays: number; profitShareBasisPoints: number; whatsappNumber: string };
@@ -51,6 +52,7 @@ export default function InvestmentLanding({ terms }: { terms?: PublicTerms }) {
       </div>
       <button type="button" className={s.primary} onClick={() => setModal(true)}>Apply for access <ArrowRight size={18}/></button>
       <div className={s.bottom}><a href={support} target="_blank" rel="noreferrer"><MessageCircle size={16}/> WhatsApp support</a><span>No payments are collected here</span></div>
+      <p className={s.termsNote}>{COMPANY_NAME} · {COMPANY_LOCATION}</p>
     </div>
     <dialog ref={dialog} className={s.dialog} aria-labelledby="investment-dialog-title" onCancel={event => { event.preventDefault(); setModal(false); }} onClose={() => { if (open) setModal(false); }}>
       <div className={s.dialogHeader}><h2 id="investment-dialog-title">Your application</h2><button type="button" className={s.close} onClick={() => setModal(false)} aria-label="Close application"><X size={20}/></button></div>

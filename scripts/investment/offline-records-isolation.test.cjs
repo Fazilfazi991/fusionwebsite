@@ -147,6 +147,23 @@ try {
     do $$ begin begin perform public.submit_completed_offline_transaction('SUSPEND02',2000,current_date,'00000000-0000-0000-0000-000000000064'); raise exception 'Admin-suspended submission allowed'; exception when raise_exception then if sqlerrm<>'Verified applicant required' then raise; end if; end; end $$;
     select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000007',false);
     do $$ begin begin perform public.submit_completed_offline_transaction('REJECT002',2000,current_date,'00000000-0000-0000-0000-000000000065'); raise exception 'Rejected submission allowed'; exception when raise_exception then if sqlerrm<>'Verified applicant required' then raise; end if; end; end $$;`);
-  console.log('PASS: offline isolation, historical submission, verified pending approval, duplicate, audit and account restrictions.');
+  sql(`reset role; set role authenticated;
+    select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false); select set_config('request.jwt.claim.admin','true',false);
+    do $$ declare a uuid; b uuid; p uuid; s uuid; begin
+      a:=public.record_offline_investment('00000000-0000-0000-0000-000000000005','CYCLE-A',100000,'2024-02-01','verified a',gen_random_uuid());
+      b:=public.record_offline_investment('00000000-0000-0000-0000-000000000005','CYCLE-B',200000,'2024-02-15','verified b',gen_random_uuid());
+      if (select maturity_date from public.offline_investments where id=a) <> date '2024-03-02' or (select maturity_date from public.offline_investments where id=b) <> date '2024-03-16' then raise exception 'Independent 30-day maturity calculation failed'; end if;
+      p:=public.record_offline_investment_event(a,'confirmed_profit',12345,'2024-03-01','profit evidence','00000000-0000-0000-0000-000000000080');
+      if p<>public.record_offline_investment_event(a,'confirmed_profit',12345,'2024-03-01','profit evidence','00000000-0000-0000-0000-000000000080') then raise exception 'Profit retry duplicated'; end if;
+      s:=public.record_offline_investment_event(b,'offline_settlement',200000,'2024-03-16','settlement evidence','00000000-0000-0000-0000-000000000081');
+      if not exists(select 1 from public.offline_investment_events where id=p and investment_id=a and kind='confirmed_profit' and amount_minor=12345) or not exists(select 1 from public.offline_investment_events where id=s and investment_id=b and kind='offline_settlement' and amount_minor=200000) then raise exception 'Confirmed event recorded incorrectly'; end if;
+      begin perform public.record_offline_investment_event(b,'confirmed_profit',100,'2024-02-14','before start',gen_random_uuid()); raise exception 'Pre-investment event accepted'; exception when raise_exception then if sqlerrm<>'Invalid event date' then raise; end if; end;
+      begin perform public.record_offline_investment_event(a,'confirmed_profit',12346,'2024-03-01','profit evidence','00000000-0000-0000-0000-000000000080'); raise exception 'Conflicting event retry accepted'; exception when raise_exception then if sqlerrm<>'Idempotency conflict' then raise; end if; end;
+    end $$;
+    reset role;
+    do $$ begin if (select count(*) from public.admin_audit_logs where action='record_offline_investment_event' and affected_record_id in (select id from public.offline_investment_events where idempotency_key in ('00000000-0000-0000-0000-000000000080','00000000-0000-0000-0000-000000000081')))<>2 then raise exception 'Event audit missing or duplicated'; end if; end $$;
+    set role authenticated; select set_config('request.jwt.claim.admin','false',false); select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+    do $$ begin begin perform public.record_offline_investment_event((select id from public.offline_investments limit 1),'confirmed_profit',100,current_date,'unauthorized',gen_random_uuid()); raise exception 'Investor recorded event'; exception when raise_exception then if sqlerrm<>'Administrator access required' then raise; end if; end; end $$;`);
+  console.log('PASS: offline isolation, historical submission, 30-day cycles, confirmed events, audit and account restrictions.');
 } catch (error) { console.error(error.message); process.exitCode=1; }
 finally { if (container && /^[a-f0-9]{64}$/.test(container)) { try { run(['stop','-t','1',container]); } catch (error) { console.error(error.message); process.exitCode=1; } } }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import styles from "./onboarding.module.css";
+import PublicApplication from "./PublicApplication";
 import OfflineOnboarding from "./OfflineOnboarding";
 
 type Terms = { id: string; companyName: string; companyAddress: string | null; whatsappNumber?: string; profitShareBasisPoints: number; capitalSettlementTerms: string; minimumAmountMinor: number; periodDays: number; reviewed: boolean; reviewedAmountMinor: number | null };
@@ -22,7 +23,6 @@ export default function Onboarding({ pending = false, embedded = false }: { pend
   const [amount, setAmount] = useState(1000);
   const [busy, setBusy] = useState(false);
   const [needsRegistration, setNeedsRegistration] = useState(false);
-  const [verificationSent, setVerificationSent] = useState(false);
   const key = useRef<string | null>(null);
   const restored = useRef(false);
   const refresh = useCallback(async () => {
@@ -46,16 +46,6 @@ export default function Onboarding({ pending = false, embedded = false }: { pend
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load onboarding."); return null; }
   }, [router]);
   useEffect(() => { const initial = setTimeout(() => { void refresh(); }, 0); const timer = setInterval(() => { void refresh(); }, 30000); return () => { clearTimeout(initial); clearInterval(timer); }; }, [refresh]);
-  const register = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault(); setBusy(true); setError("");
-    try {
-      const form = Object.fromEntries(new FormData(e.currentTarget));
-      const response = await fetch("/api/investment/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not start your application. Please try again.");
-      setVerificationSent(true);
-    } catch (err) { setError(err instanceof Error ? err.message : "Could not start your application."); } finally { setBusy(false); }
-  };
   const setPassword = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault(); setBusy(true); setError("");
     try {
@@ -101,8 +91,7 @@ export default function Onboarding({ pending = false, embedded = false }: { pend
     <p className={styles.eyebrow}>{data && !data.offlineApplication ? "INVESTOR ONBOARDING · SANDBOX" : "INVESTOR ONBOARDING · OFFLINE RECORDS"}</p>
     {error && <p className={styles.error} role="alert">{error}</p>}
     {!data && !error && !needsRegistration && <p>Loading your application…</p>}
-    {needsRegistration && !verificationSent && <><h1>Your details</h1><p>Apply for access to your offline investor records.</p><form onSubmit={register}><label>Full name<input name="name" minLength={2} maxLength={120} autoComplete="name" required/></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required/></label><label>Mobile number<input name="mobile" type="tel" autoComplete="tel" required/></label><button disabled={busy}>{busy ? "Sending…" : "Continue"}</button></form><Link className={styles.supportLink} href="/investment/login">Already have an account? Sign in</Link></>}
-    {needsRegistration && verificationSent && <><h1>Check your email</h1><p>If the address can be used, you will receive a verification link. Open it to continue your application and set a password.</p><Link className={styles.supportLink} href="/investment/login">Already verified? Sign in</Link></>}
+    {needsRegistration && <PublicApplication/>}
     {invalid && <><h1>Application unavailable</h1><p>Please contact the administrator for help with your application.</p></>}
     {data && !invalid && !data.offlineApplication && waiting && <><h1>Payment verification under process</h1><p>Your application has been submitted successfully. Our team will review your details and contact you through WhatsApp regarding account activation.</p><dl><dt>Applicant</dt><dd>{data.name}</dd><dt>Application reference</dt><dd>{data.applicationReference}</dd><dt>Mobile</dt><dd>{maskMobile(data.mobile)}</dd><dt>Email</dt><dd>{maskEmail(data.email)}</dd><dt>Submitted amount</dt><dd>{data.payment ? money(data.payment.amountMinor) : "—"}</dd><dt>Test reference</dt><dd>{data.payment?.reference || "—"}</dd><dt>Submitted</dt><dd>{data.payment ? new Date(data.payment.createdAt).toLocaleDateString("en-IN") : "—"}</dd><dt>Status</dt><dd>Verification pending</dd></dl><button onClick={() => void refresh()}>Refresh status</button><a className={styles.supportLink} href={`https://wa.me/${(data.terms?.whatsappNumber || "917012923674").replace(/\D/g, "")}?text=${encodeURIComponent(`Hello, I have submitted my Fusion Ventures application. My application reference is ${data.applicationReference}. Please help me with the verification status.`)}`} target="_blank" rel="noreferrer">Contact support on WhatsApp</a></>}
     {data && !invalid && data.offlineApplication && data.status !== "invited" && data.status !== "active" && <OfflineOnboarding accessState={data.offlineAccessState} refresh={refresh}/>}

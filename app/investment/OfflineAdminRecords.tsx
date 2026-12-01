@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import PendingApplications from "./PendingApplications";
 import styles from "./portal.module.css";
 
 type Profile = { user_id: string; full_name: string; investor_reference: string };
@@ -77,7 +78,7 @@ export default function OfflineAdminRecords({ profiles, mode }: { profiles: Prof
     catch (error) { setMessage(error instanceof Error ? error.message : "Could not upload the document."); } finally { setBusy(false); }
   }
   const name = (id: string) => profiles.find(p => p.user_id === id)?.full_name || "Investor";
-  return <section className={styles.panel}>
+  return <>{mode === "records" && <PendingApplications/>}<section className={styles.panel}>
     <div className={styles.panelTitle}><div><h2>{mode === "records" ? "Offline records" : "Offline documents"}</h2><p>{mode === "records" ? "Record independently verified transactions that already occurred. No funds are collected or transferred." : "Upload approved agreements and receipts for the selected investor."}</p></div></div>
     {mode === "records" && <p>30-day tracking period. A 20% return per 30 days is hypothetical, subject to approved terms, and is not recorded as earned profit.</p>}
     {message && <p className={styles.loginMessage} role="status">{message}</p>}
@@ -109,5 +110,5 @@ export default function OfflineAdminRecords({ profiles, mode }: { profiles: Prof
       <label className={styles.label}>Approved PDF (maximum 4 MiB)<input className={styles.loginInput} name="file" type="file" accept="application/pdf" required/></label>
       <button className={styles.secondaryButton} disabled={busy}>Upload privately</button>
     </form><div className={styles.listPanel}>{documents.map(d => <div key={d.id} className={styles.adminRow}><div><b>{d.title}</b><span>{name(d.investor_id)} · {d.document_type}</span></div><a href={`/api/investment/offline-documents/${encodeURIComponent(d.id)}`} className={styles.secondaryButton}>Download</a></div>)}</div></>}
-  </section>;
+  </section></>;
 }

@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+  const isInvestorApi = pathname.startsWith("/api/investment/");
+  if (["/api/investment/applications", "/api/investment/register"].includes(pathname)) return NextResponse.next();
   const isLogin = pathname === "/investment/login";
   if (isLogin || pathname === "/investment") return NextResponse.next();
   const isPasswordReset = pathname === "/investment/reset-password";
@@ -29,6 +31,12 @@ export async function proxy(request: NextRequest) {
   });
 
   const { data: { user } } = await supabase.auth.getUser();
+  if (isInvestorApi) {
+    if (user?.app_metadata?.must_change_password === true && pathname !== "/api/investment/first-password") {
+      return NextResponse.json({ error: "Change your temporary password before accessing your account." }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
+    }
+    return response;
+  }
   const redirectWithCookies = (destination: URL) => {
     const redirect = NextResponse.redirect(destination);
     redirect.headers.set("X-Robots-Tag", "noindex, nofollow");
@@ -42,6 +50,12 @@ export async function proxy(request: NextRequest) {
     destination.searchParams.set("error", user ? "forbidden" : "unauthorized");
     return redirectWithCookies(destination);
   }
+  const mustChangePassword = user.app_metadata?.must_change_password === true;
+  if (mustChangePassword) {
+    if (pathname === "/investment/change-password") return response;
+    return redirectWithCookies(new URL("/investment/change-password", request.url));
+  }
+  if (pathname === "/investment/change-password") return redirectWithCookies(new URL("/investment/dashboard", request.url));
   if (isPasswordReset) return response;
   if (!isAdmin) {
     const { data: profile, error } = await supabase.from("investor_profiles").select("account_status,onboarding_status").eq("user_id", user.id).maybeSingle();
@@ -68,4 +82,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/investment/:path*", "/admin/investments/:path*"] };
+export const config = { matcher: ["/investment/:path*", "/admin/investments/:path*", "/api/investment/:path*"] };

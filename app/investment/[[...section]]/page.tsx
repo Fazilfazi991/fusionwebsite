@@ -2,6 +2,7 @@ import Portal from "../Portal";
 import Onboarding from "../Onboarding";
 import InvestorWallet from "../InvestorWallet";
 import InvestmentLanding from "../InvestmentLanding";
+import FirstPasswordChange from "../FirstPasswordChange";
 import { createInvestorServerClient } from "@/lib/supabase/investor-server";
 
 export const metadata = { robots: { index: false, follow: false }, referrer: "no-referrer" as const };
@@ -24,6 +25,7 @@ async function publicTerms() {
 export default async function InvestmentPage({ searchParams, params }: { searchParams: Promise<Query>; params: Promise<{ section?: string[] }> }) {
   const parts = (await params).section;
   const section = parts?.[0];
+  if (section === "change-password") return <FirstPasswordChange />;
   if (!section) return <InvestmentLanding terms={await publicTerms()} />;
   if (section === "invite") return <InvestmentLanding terms={await publicTerms()} />;
   if (section === "onboarding" || section === "verification-pending") return <Onboarding pending={section === "verification-pending"} />;

@@ -3,10 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, MessageCircle, X } from "lucide-react";
-import Onboarding from "./Onboarding";
+import { ArrowRight, Boxes, Globe2, Megaphone, MessageCircle, Plane, ShoppingBag, Truck, X } from "lucide-react";
+import PublicApplication from "./PublicApplication";
+import onboardingStyles from "./onboarding.module.css";
 import { COMPANY_NAME, COMPANY_LOCATION } from "@/lib/investment/company-profile";
 import s from "./investment-landing.module.css";
+
+const sectors = [["FMCG", Boxes], ["Travel & tourism", Plane], ["E-commerce", ShoppingBag], ["Digital marketing", Megaphone], ["Trading", Globe2], ["Distribution", Truck]] as const;
 
 type PublicTerms = { minimumAmountMinor: number; periodDays: number; profitShareBasisPoints: number; whatsappNumber: string };
 
@@ -47,16 +50,24 @@ export default function InvestmentLanding({ terms }: { terms?: PublicTerms }) {
     </header>
     <div className={s.content}>
       <div className={s.intro}>
-        <h1>Your investor records,<br/><span>in one place.</span></h1>
-        <p>Access records and documents for transactions completed offline.</p>
+        <h1>Fusion Ventures.<br/><span>Growing together.</span></h1>
+        <p>{COMPANY_NAME} is based in {COMPANY_LOCATION}, with business interests across everyday commerce, travel and digital services.</p>
       </div>
-      <button type="button" className={s.primary} onClick={() => setModal(true)}>Apply for access <ArrowRight size={18}/></button>
+      <section aria-label="Business sectors" className={s.sectors}>{sectors.map(([name, Icon]) => <div className={s.sector} key={name}><Icon size={20} strokeWidth={1.6}/><span>{name}</span></div>)}</section>
+      <section aria-label="Investment reference" className={s.terms}>
+        <div><span>Minimum reference</span><strong>₹1,000</strong></div>
+        <div><span>Investment period</span><strong>30 days</strong></div>
+        <div><span>Lock-in period</span><strong>30 days</strong></div>
+      </section>
+      <p className={s.termsNote}>The 20% per 30 days assumption is hypothetical, subject to approved contractual terms, and is not earned or guaranteed profit. Capital and profit settlements depend on applicable agreed terms and verified outcomes.</p>
+      <p className={s.termsNote}>After manual approval, access your investment dates, maturity countdowns, confirmed profits, agreements and receipts in your investor dashboard.</p>
+      <button type="button" className={s.primary} onClick={() => setModal(true)}>Continue <ArrowRight size={18}/></button>
       <div className={s.bottom}><a href={support} target="_blank" rel="noreferrer"><MessageCircle size={16}/> WhatsApp support</a><span>No payments are collected here</span></div>
-      <p className={s.termsNote}>{COMPANY_NAME} · {COMPANY_LOCATION}</p>
+      <p className={s.risk}>Registration records existing offline transactions for review. New payment collection and payouts remain disabled.</p>
     </div>
     <dialog ref={dialog} className={s.dialog} aria-labelledby="investment-dialog-title" onCancel={event => { event.preventDefault(); setModal(false); }} onClose={() => { if (open) setModal(false); }}>
       <div className={s.dialogHeader}><h2 id="investment-dialog-title">Your application</h2><button type="button" className={s.close} onClick={() => setModal(false)} aria-label="Close application"><X size={20}/></button></div>
-      {open && <Onboarding embedded/>}
+      {open && <div className={onboardingStyles.embedded}><section className={onboardingStyles.card}><PublicApplication/></section></div>}
     </dialog>
   </main>;
 }

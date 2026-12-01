@@ -6,7 +6,7 @@ import { moveWatermarkBehindContent } from "./watermark";
 export type MinimalSandboxAgreementData = {
   agreementReference: string; companyName: string; companyAddress?: string | null;
   investorName: string; address: string; mobile: string; email: string;
-  identityType: "PAN" | "Aadhaar"; maskedIdentity: string;
+  identityType: "PAN" | "Aadhaar" | null; maskedIdentity: string | null;
   amountMinor: number; paymentReference: string; paymentDate: string; maturityDate: string;
   profitSharePercent: number; capitalSettlementTerms: string;
 };
@@ -17,7 +17,8 @@ export async function renderMinimalSandboxAgreement(data: MinimalSandboxAgreemen
   const masked = data.maskedIdentity?.replaceAll("•", "*") || "";
   const fields = [data.agreementReference, data.companyName, data.investorName, data.address, data.mobile, data.email, data.paymentReference, data.capitalSettlementTerms];
   if (fields.some(value => !value?.trim() || /[^\x20-\x7e]/.test(value)) || (data.companyAddress && /[^\x20-\x7e]/.test(data.companyAddress)) ||
-      data.companyName.trim().toLowerCase() !== "fusion ventures fz llc" || !["PAN", "Aadhaar"].includes(data.identityType) || !/^TEST-\*+[A-Z0-9]{1,4}$/i.test(masked) ||
+      data.companyName.trim().toLowerCase() !== "fusion ventures fz llc" ||
+      !((data.identityType === null && data.maskedIdentity === null) || (data.identityType !== null && ["PAN", "Aadhaar"].includes(data.identityType) && /^TEST-\*+[A-Z0-9]{1,4}$/i.test(masked))) ||
       !dateIsValid(data.paymentDate) || !dateIsValid(data.maturityDate) || Date.parse(`${data.maturityDate}T00:00:00Z`) - Date.parse(`${data.paymentDate}T00:00:00Z`) !== 30 * 86400000 ||
       !Number.isSafeInteger(data.amountMinor) || data.amountMinor <= 0 || !Number.isFinite(data.profitSharePercent) || data.profitSharePercent < 0 || data.profitSharePercent > 100) {
     throw new Error("Invalid sandbox agreement data");
@@ -37,7 +38,7 @@ export async function renderMinimalSandboxAgreement(data: MinimalSandboxAgreemen
   write(data.agreementReference, 726); write(data.companyName, 706);
   write(data.companyAddress?.trim() || "Not provided", 686);
   write(data.investorName, 660); write(data.address, 640); write(data.mobile, 620); write(data.email, 600);
-  write(`${data.identityType}: ${masked}`, 580);
+  write(data.identityType === null ? "Not provided" : `${data.identityType}: ${masked}`, 580);
   write(`INR ${new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(data.amountMinor / 100)}`, 554);
   write(data.paymentReference, 534); write(data.paymentDate, 514); write(data.maturityDate, 494);
   write("30 days", 474); write(`${data.profitSharePercent}% of actual distributable net profit`, 454);

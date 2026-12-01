@@ -23,7 +23,8 @@ create policy offline_actual_document_issuance_read on public.offline_actual_doc
 
 create function public.queue_actual_offline_document_issuance() returns trigger language plpgsql security definer set search_path='' as $$
 begin
-  if new.status='approved' and coalesce(new.is_synthetic,false)=false and new.investment_id is not null then
+  if new.status='approved' and new.investment_id is not null
+    and not exists (select 1 from public.offline_synthetic_approvals s where s.submission_id=new.id) then
     insert into public.offline_actual_document_issuance(submission_id,investor_id,document_type)
       values(new.id,new.user_id,'agreement'),(new.id,new.user_id,'receipt')
       on conflict(submission_id,document_type) do nothing;
@@ -31,7 +32,7 @@ begin
   return new;
 end $$;
 revoke all on function public.queue_actual_offline_document_issuance() from public,anon,authenticated,service_role;
-create trigger queue_actual_offline_document_issuance after insert or update of status,investment_id,is_synthetic on public.offline_historical_submissions
+create trigger queue_actual_offline_document_issuance after insert or update of status,investment_id on public.offline_historical_submissions
   for each row execute function public.queue_actual_offline_document_issuance();
 
 -- Backfill approved actual records without reapproval, payment collection, or
@@ -39,7 +40,8 @@ create trigger queue_actual_offline_document_issuance after insert or update of 
 insert into public.offline_actual_document_issuance(submission_id,investor_id,document_type)
 select s.id,s.user_id,t.document_type
 from public.offline_historical_submissions s cross join (values ('agreement'),('receipt')) as t(document_type)
-where s.status='approved' and coalesce(s.is_synthetic,false)=false and s.investment_id is not null
+where s.status='approved' and s.investment_id is not null
+  and not exists (select 1 from public.offline_synthetic_approvals sample where sample.submission_id=s.id)
 on conflict(submission_id,document_type) do nothing;
 
 create function public.retry_actual_offline_document_issuance(p_submission uuid,p_type text) returns void language plpgsql security definer set search_path='' as $$

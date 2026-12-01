@@ -44,7 +44,13 @@ export default function OfflineRecords({ view }: { view: "home" | "activity" | "
     void fetch(endpoint, { cache: "no-store", signal: controller.signal }).then(async response => {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Offline records are unavailable.");
-      if (view !== "documents" && (!Array.isArray(result.investments) || !Array.isArray(result.submissions) || result.investments.some((item: OfflineInvestment) => typeof item.is_synthetic !== "boolean") || result.submissions.some((item: HistoricalSubmission) => typeof item.is_synthetic !== "boolean"))) throw new Error("Record classification is unavailable. Please try again later.");
+      if (
+        view !== "documents" &&
+        (!Array.isArray(result.investments) ||
+          !Array.isArray(result.submissions) ||
+          result.investments.some((item: OfflineInvestment) => typeof item.is_synthetic !== "boolean") ||
+          result.submissions.some((item: HistoricalSubmission) => typeof item.is_synthetic !== "boolean"))
+      ) throw new Error("Record classification is unavailable. Please try again later.");
       if (view === "documents") { setDocuments(result.documents || []); setIssuance(result.issuance || []); } else setData(result);
     }).catch(e => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Offline records are unavailable."); });
     return () => controller.abort();

@@ -6,7 +6,7 @@ import { generateOfflineSamples } from '@/lib/investment/generate-offline-sample
 export const maxDuration = 60;
 const headers={'Cache-Control':'private, no-store'};
 async function context(){const client=await createInvestorServerClient();const {data:{user},error}=await client.auth.getUser();return !error && user?.app_metadata?.investment_role==='admin' && !user.app_metadata.must_change_password ? client:null;}
-export async function GET(){try{const client=await context();if(!client)return NextResponse.json({error:'Administrator access required.'},{status:403,headers});const result=await client.from('offline_applications').select('id,name,mobile,email,address,identity_type,identity_last4,reference,amount_minor,transaction_date,status,created_at').order('created_at',{ascending:false}).limit(200);if(result.error)throw result.error;return NextResponse.json({applications:result.data},{headers});}catch{return NextResponse.json({error:'Applications unavailable.'},{status:503,headers});}}
+export async function GET(){try{const client=await context();if(!client)return NextResponse.json({error:'Administrator access required.'},{status:403,headers});const result=await client.from('offline_applications').select('id,name,mobile,email,address,identity_type,identity_last4,reference,amount_minor,transaction_date,status,created_at,screenshot_path').order('created_at',{ascending:false}).limit(200);if(result.error)throw result.error;return NextResponse.json({applications:result.data},{headers});}catch{return NextResponse.json({error:'Applications unavailable.'},{status:503,headers});}}
 export async function POST(request:Request){
  try{
   const startedAt=Date.now();
@@ -14,7 +14,8 @@ export async function POST(request:Request){
   const client=await context();if(!client)return NextResponse.json({error:'Administrator access required.'},{status:403,headers});
   const body=await request.json();
   if(!/^[0-9a-f-]{36}$/i.test(body.id||'') || !['approved','rejected'].includes(body.decision) || typeof body.evidenceReference!=='string' || !body.evidenceReference.trim() || body.evidenceReference.length>300 || (body.synthetic!==undefined && typeof body.synthetic!=='boolean')) return NextResponse.json({error:'Provide a review decision and independent verification reference.'},{status:400,headers});
-  const claim=randomUUID();const claimed=await client.rpc('claim_offline_application',{p_id:body.id,p_decision:body.decision,p_evidence:body.evidenceReference,p_synthetic:body.synthetic===true,p_claim:claim});
+  if(body.decision==='approved' && (typeof body.paymentDate!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.paymentDate) || !Number.isFinite(Date.parse(body.paymentDate)) || new Date(body.paymentDate).toISOString().slice(0,10)!==body.paymentDate || body.paymentDate>new Date().toISOString().slice(0,10)))return NextResponse.json({error:'Confirm the actual payment date before approval.'},{status:400,headers});
+  const claim=randomUUID();const claimed=await client.rpc('claim_offline_application',{p_id:body.id,p_decision:body.decision,p_evidence:body.evidenceReference,p_synthetic:body.synthetic===true,p_claim:claim,p_transaction_date:body.decision==='approved'?body.paymentDate:null});
   if(claimed.error)return NextResponse.json({error:'This application has been reviewed or is being processed. Retry after two minutes if an earlier attempt failed.'},{status:409,headers});
   if(body.decision==='rejected')return NextResponse.json({status:'rejected'},{headers});
   const application=claimed.data;const admin=createInvestorAdminClient();

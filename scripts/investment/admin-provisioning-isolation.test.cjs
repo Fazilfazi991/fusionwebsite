@@ -210,11 +210,12 @@ try {
 
   sql(`reset role; alter table auth.users add column raw_app_meta_data jsonb default '{}'; create schema storage; create table storage.objects(id uuid); alter table storage.objects enable row level security;`);
   sql(readFileSync(join(__dirname,'../../supabase/migrations/20261201060007_admin_provisioned_applications.sql'),'utf8'));
+  sql(readFileSync(join(__dirname,'../../supabase/migrations/20261201062459_application_payment_evidence.sql'),'utf8'));
   sql(`insert into public.offline_applications(id,name,mobile,email,address,identity_type,identity_last4,reference,amount_minor,transaction_date) values('00000000-0000-0000-0000-000000000901','Synthetic Test','1234567890','synthetic@example.invalid','Synthetic address','Other','1234','NEWTEST901',100000,current_date);
   set role authenticated; select set_config('request.jwt.claim.admin','false',false);select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
-  do $$ begin if (select count(*) from public.offline_applications)<>0 then raise exception 'Applications exposed'; end if; begin perform public.claim_offline_application('00000000-0000-0000-0000-000000000901','approved','test evidence',true,gen_random_uuid());raise exception 'Nonadmin approval'; exception when raise_exception then if sqlerrm<>'Administrator access required' then raise;end if;end;end $$;
+  do $$ begin if (select count(*) from public.offline_applications)<>0 then raise exception 'Applications exposed'; end if; begin perform public.claim_offline_application('00000000-0000-0000-0000-000000000901','approved','test evidence',true,gen_random_uuid(),current_date);raise exception 'Nonadmin approval'; exception when raise_exception then if sqlerrm<>'Administrator access required' then raise;end if;end;end $$;
   select set_config('request.jwt.claim.admin','true',false);select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false);
-  select public.claim_offline_application('00000000-0000-0000-0000-000000000901','approved','verified synthetic',true,'00000000-0000-0000-0000-000000000902');
+  select public.claim_offline_application('00000000-0000-0000-0000-000000000901','approved','verified synthetic',true,'00000000-0000-0000-0000-000000000902',current_date);
   reset role;
   insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) select auth_user_id,email,now(),jsonb_build_object('offline_application_id',id::text,'must_change_password',true) from public.offline_applications where id='00000000-0000-0000-0000-000000000901';
   set role authenticated;

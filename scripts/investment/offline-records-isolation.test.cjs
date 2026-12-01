@@ -26,6 +26,21 @@ try {
     grant select on public.investor_profiles to authenticated; grant execute on function public.is_investment_admin() to authenticated;`);
   sql(readFileSync(join(__dirname,'../../supabase/migrations/20261130160208_offline_recordkeeping.sql'),'utf8'));
   sql(readFileSync(join(__dirname,'../../supabase/migrations/20261130170736_offline_historical_submissions.sql'),'utf8'));
+  // Reproduce the legacy sandbox trigger: offline registration must not require
+  // configured terms, while ordinary invitations still must bind to them.
+  sql(`alter table public.investor_invitations add column project_terms_id uuid, add column global_terms_id uuid;
+    create table public.sandbox_global_terms(id uuid,version integer);
+    create function public.bind_invitation_global_terms() returns trigger language plpgsql as $$ begin raise exception 'Global sandbox terms must be configured first'; end $$;
+    create trigger bind_invitation_global_terms before insert on public.investor_invitations for each row execute function public.bind_invitation_global_terms();`);
+  sql(readFileSync(join(__dirname,'../../supabase/migrations/20261201043139_offline_registration_without_sandbox_terms.sql'),'utf8'));
+  sql(`do $$ begin begin insert into public.investor_invitations(status,self_registered) values ('pending',false); raise exception 'Legacy terms gate bypassed'; exception when raise_exception then if sqlerrm<>'Global sandbox terms must be configured first' then raise; end if; end; end $$;`);
+  sql(`insert into public.sandbox_global_terms values ('00000000-0000-0000-0000-000000000099',1),('00000000-0000-0000-0000-000000000098',2);
+    insert into public.investor_invitations(status,self_registered) values ('pending',false);
+    do $$ begin
+      if (select global_terms_id from public.investor_invitations where status='pending') <> '00000000-0000-0000-0000-000000000098'::uuid then raise exception 'Legacy terms not bound to newest'; end if;
+      begin insert into public.investor_invitations(status,self_registered,project_terms_id,global_terms_id) values ('pending',false,gen_random_uuid(),gen_random_uuid()); raise exception 'Conflicting terms accepted'; exception when raise_exception then if sqlerrm<>'Choose one terms version' then raise; end if; end;
+    end $$;
+    delete from public.investor_invitations; delete from public.sandbox_global_terms;`);
   sql(`insert into auth.users(id,email_confirmed_at) values ('00000000-0000-0000-0000-000000000001',now()),('00000000-0000-0000-0000-000000000002',now()),('00000000-0000-0000-0000-000000000003',null),('00000000-0000-0000-0000-000000000004',now());
     insert into public.investor_profiles values ('00000000-0000-0000-0000-000000000001','active','active'),('00000000-0000-0000-0000-000000000002','active','active'),('00000000-0000-0000-0000-000000000003','active','active');
     insert into public.offline_investments(id,investor_id,reference,principal_minor,start_date,evidence_reference,created_by,idempotency_key) values

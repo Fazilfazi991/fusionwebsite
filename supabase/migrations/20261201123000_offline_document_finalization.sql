@@ -20,7 +20,7 @@ create table public.offline_document_finalizations (
 );
 alter table public.offline_document_finalizations enable row level security;
 revoke all on public.offline_document_finalizations from public, anon, authenticated, service_role;
-grant select (submission_id,investor_id,document_type,document_id,version,status,agreement_accepted_at,issued_at,created_at) on public.offline_document_finalizations to authenticated;
+grant select (submission_id,investor_id,document_type,document_id,version,status,issued_at,created_at) on public.offline_document_finalizations to authenticated;
 create policy offline_document_finalizations_read on public.offline_document_finalizations for select to authenticated using (
   investor_id = auth.uid() or public.is_investment_admin()
 );

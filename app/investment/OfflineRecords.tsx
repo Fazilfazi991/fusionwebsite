@@ -9,6 +9,7 @@ type OfflineEvent = { id: string; investment_id: string; kind: string; amount_mi
 type OfflineRequest = { id: string; investment_id: string; kind: "withdrawal" | "reinvestment"; amount_minor: number; status: string; created_at: string };
 type HistoricalSubmission = { id: string; transaction_reference: string; amount_minor: number; transaction_date: string; status: string; investment_id: string | null; created_at: string; is_synthetic: boolean };
 type OfflineDocument = { id: string; title: string; document_type: string; created_at: string };
+type DocumentIssuance = { submission_id:string; document_type:"agreement"|"receipt"; status:"pending_issuance"|"generating"|"available"|"generation_failed"; document_id:string|null; created_at:string; updated_at:string };
 type OfflineData = { investments: OfflineInvestment[]; events: OfflineEvent[]; requests: OfflineRequest[]; submissions: HistoricalSubmission[] };
 const money = (minor: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(minor / 100);
 const date = (value: string) => new Date(`${value.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -29,6 +30,7 @@ function minorUnits(value: string): number | null {
 export default function OfflineRecords({ view }: { view: "home" | "activity" | "documents" }) {
   const [data, setData] = useState<OfflineData | null>(null);
   const [documents, setDocuments] = useState<OfflineDocument[] | null>(null);
+  const [issuance, setIssuance] = useState<DocumentIssuance[]>([]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,7 +45,7 @@ export default function OfflineRecords({ view }: { view: "home" | "activity" | "
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Offline records are unavailable.");
       if (view !== "documents" && (!Array.isArray(result.investments) || !Array.isArray(result.submissions) || result.investments.some((item: OfflineInvestment) => typeof item.is_synthetic !== "boolean") || result.submissions.some((item: HistoricalSubmission) => typeof item.is_synthetic !== "boolean"))) throw new Error("Record classification is unavailable. Please try again later.");
-      if (view === "documents") setDocuments(result.documents || []); else setData(result);
+      if (view === "documents") { setDocuments(result.documents || []); setIssuance(result.issuance || []); } else setData(result);
     }).catch(e => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Offline records are unavailable."); });
     return () => controller.abort();
   }, [view]);
@@ -103,7 +105,8 @@ export default function OfflineRecords({ view }: { view: "home" | "activity" | "
     <div className={s.sectionHeading}><div><p>OFFLINE RECORDS</p><h2>{title}</h2></div></div>
     {error ? <p className={s.error} role="alert">{error}</p> : view === "documents" ? documents === null ? <p role="status">Loading documents…</p> : <div className={s.list}>
       {documents.map(d => <div className={s.row} key={d.id}><span className={s.rowIcon}><FileText size={19}/></span><span className={s.rowText}><b>{d.title}</b><small>{d.document_type.replaceAll("_", " ")} · {date(d.created_at)}</small></span><a className={s.docAction} href={`/api/investment/offline-documents/${encodeURIComponent(d.id)}?preview=1`} target="_blank" rel="noreferrer" aria-label={`Preview ${d.title}`}>Preview</a><a className={s.docAction} href={`/api/investment/offline-documents/${encodeURIComponent(d.id)}`} aria-label={`Download ${d.title}`}><Download size={18}/></a></div>)}
-      {!documents.length && <div className={s.empty}>No offline documents yet.</div>}
+      {issuance.filter(item=>!item.document_id).map(item=><div className={s.row} key={`${item.submission_id}-${item.document_type}`}><span className={s.rowIcon}><FileText size={19}/></span><span className={s.rowText}><b>{item.document_type === "agreement" ? "Investment agreement" : "Payment receipt"}</b><small>{item.status.replaceAll("_"," ")} · recorded offline transaction</small></span><span className={s.status}>{item.status === "pending_issuance" ? "Pending issuance" : item.status.replaceAll("_"," ")}</span></div>)}
+      {!documents.length && !issuance.length && <div className={s.empty}>No documents have been issued for your records yet.</div>}
     </div> : !data ? <p role="status">Loading offline records…</p> : <>
       {view === "home" && <><p className={s.hint}>Offline records reflect transactions completed outside this portal. They are not an available account balance. A 20% return per 30 days is hypothetical, subject to approved terms, and is not earned profit.</p><div className={s.cards}>{actualInvestments.map(investmentCard)}{!actualInvestments.length && <div className={s.empty}>No offline investments recorded yet.</div>}</div>{sampleInvestments.length > 0 && <><div className={s.sectionHeading}><div><p>TEST DATA · NOT REAL FUNDS</p><h2>Sample investments</h2></div></div><div className={s.cards}>{sampleInvestments.map(investmentCard)}</div></>}</>}
       {(view === "activity" || view === "home") && data.events.length > 0 && <div className={s.list}>{data.events.map(e => <div className={s.row} key={e.id}><span className={s.rowText}><b>{data.investments.find(i => i.id === e.investment_id)?.is_synthetic === true ? "Sample · " : ""}{e.kind === "confirmed_profit" ? "Confirmed profit" : e.kind === "offline_settlement" ? "Offline settlement" : e.kind.replaceAll("_", " ")}</b><small>{data.investments.find(i => i.id === e.investment_id)?.reference || "Investment"} · {date(e.event_date)}</small></span><strong>{money(e.amount_minor)}</strong></div>)}</div>}
